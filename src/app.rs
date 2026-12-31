@@ -3,6 +3,7 @@ use crate::connect::{Done, Form};
 use crate::editor::{Editor, Place};
 use crate::files_view::{self, FilesView};
 use crate::library::Library;
+use crate::sender::Sender;
 use crate::settings::{Closed, FileDialog, Keeper, Unlock};
 use crate::system_view::SystemView;
 use crate::terminal::{State, Terminal};
@@ -13,6 +14,7 @@ use egui::{Color32, Context, Frame, Id, Key, KeyboardShortcut, Modifiers, Panel,
 use shell_core::ask::{Answer, Asker, Question};
 use shell_core::files::parent;
 use shell_core::link::{Hosts, Link, lock};
+use shell_core::packets::Packet;
 use shell_core::profile::{Kind, Profile, Settings, Theme};
 use shell_core::transfer::LIMIT;
 use shell_core::{local, ssh_config};
@@ -97,6 +99,7 @@ enum Content {
     Session(Box<Session>),
     Editor(Box<Editor>),
     Builder(Box<Builder>),
+    Sender(Box<Sender>),
 }
 
 struct Tab {
@@ -110,6 +113,7 @@ impl Tab {
             Content::Session(session) => session.title(),
             Content::Editor(editor) => editor.title(),
             Content::Builder(builder) => builder.kind.title().to_owned(),
+            Content::Sender(sender) => sender.title(),
         }
     }
 
@@ -162,6 +166,8 @@ enum After {
     /// A file in this folder was saved.
     Reload(Arc<Link>, String),
     Typed(Vec<u8>),
+    /// Keep these packets in the settings.
+    Packets(Vec<Packet>),
 }
 
 /// Connections that were found in the settings of `ssh`.
@@ -674,6 +680,9 @@ impl App {
                     if item(ui, true, &format!("{}…", kind.title()), None) {
                         self.add(Content::Builder(Box::new(Builder::new(kind))));
                     }
+                }
+                if item(ui, true, "Send packets…", None) {
+                    self.add(Content::Sender(Box::new(Sender::new())));
                 }
                 if item(ui, true, "Empty file", None) {
                     self.add(Content::Editor(Box::new(Editor::new(
@@ -1188,6 +1197,10 @@ impl App {
                 }
                 None => {}
             },
+            Content::Sender(sender) => {
+                let keep = sender.show(ui, &settings.packets);
+                after.extend(keep.map(After::Packets));
+            }
         });
         for one in after {
             match one {
@@ -1207,6 +1220,10 @@ impl App {
                     }
                 }
                 After::Typed(_) => {}
+                After::Packets(packets) => {
+                    self.settings.packets = packets;
+                    self.keep();
+                }
             }
         }
     }

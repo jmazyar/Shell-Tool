@@ -11,6 +11,7 @@ mod field;
 mod files_view;
 mod library;
 mod pane;
+mod sender;
 mod settings;
 mod system_view;
 mod task;

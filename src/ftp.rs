@@ -153,7 +153,7 @@ impl ServerCertVerifier for Shown {
     }
 }
 
-fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
+pub(crate) fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
     let mut last = io::Error::other("The host was not found.");
     for address in (host, port).to_socket_addrs()? {
         match TcpStream::connect_timeout(&address, WAIT) {

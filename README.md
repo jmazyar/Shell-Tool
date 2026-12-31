@@ -39,6 +39,7 @@
 - [Seeing what a server does](#seeing-what-a-server-does)
 - [Linux commands](#linux-commands)
 - [Docker, Kubernetes, Terraform, and Ansible](#docker-kubernetes-terraform-and-ansible)
+- [Sending packets](#sending-packets)
 - [The editor](#the-editor)
 - [Settings and passwords](#settings-and-passwords)
 - [Color styles](#color-styles)
@@ -51,6 +52,7 @@
 - **A file manager with two sides.** Drag files and folders between your computer and a server, also from other programs. Download a folder as one compressed file.
 - **The state of a server at a glance:** load, processes, services, logs, open ports, and containers. Nothing has to be installed on it.
 - **More than 400 commands** to search, explained in a few words. Fill in the blanks and run them.
+- **A packet sender** for TCP and UDP, to test servers and devices. It can also listen on a port and answer.
 - **Forms** that write files for Docker Compose, Kubernetes, Terraform, and Ansible, and put together commands such as `find`, `rsync`, and `chmod`.
 - **An editor** for files on the server, with suggestions and checks for these files and others.
 - **No traces.** Nothing is written to the computer until you save something. Local shells keep no history.
@@ -153,7 +155,7 @@ These pages only read. Buttons such as **Restart** or **End** type a command in 
 
 ## Linux commands
 
-**Ctrl+Shift+P** opens the commands in the side panel. Search by name or by what you want to do, such as `disk`. The groups range from finding a problem and setting up a new server to Git, Docker, Kubernetes, Ansible, databases, certificates, firewalls, backups, and the tools of cloud providers.
+**Ctrl+Shift+P** opens the commands in the side panel. Search by name or by what you want to do, such as `disk`. The groups range from finding a problem and setting up a new server to network cards and addresses on Linux, Windows, and macOS, Git, Docker, Kubernetes, Ansible, databases, certificates, firewalls, backups, and the tools of cloud providers.
 
 Choose a command to fill in its blanks. Then run it, put it in the terminal without running it, or copy it. Commands that delete, stop, or overwrite something are marked, and are never run directly. You can add commands of your own.
 
@@ -174,6 +176,18 @@ The forms in the **Tools** menu show the file while you fill them in, and point 
 - **More files:** Dockerfiles, inventories for Ansible, nginx sites, systemd services and timers, scripts, cloud-init, and GitHub workflows.
 
 In Compose files, passwords are variables that you set outside of the file. A Kubernetes secret has its values in the file, so do not share that one. The files are a good start, but read them before you use them for something important.
+
+## Sending packets
+
+**Tools → Send packets…** sends data to a server or a device and shows what comes back. It needs no special rights.
+
+- **TCP** and **UDP** send to a host. **Listen on TCP** and **Listen on UDP** wait for others, and can answer everyone with the same data. Only programs on your own computer can connect, unless you allow the whole network.
+- Write the data as **text**, with `\r\n` for the end of a line and `\x00` for any byte, or as **hexadecimal** numbers.
+- Send it once, or again and again at a fixed time.
+- **Examples** has requests for web pages, name servers, time servers, Redis, and logs, and can wake a computer in your network.
+- Click a line in the list to see all of its data. The list is only kept in memory.
+
+Give a packet a name and choose **Save** to keep it in the settings file. Only send to computers that you are allowed to test.
 
 ## The editor
 

@@ -189,6 +189,57 @@ ip -s link | Show the traffic and errors of network cards
 nmcli device status | Show the networks of NetworkManager
 sudo nft list ruleset | Show all rules of the firewall
 python3 -m http.server {{port=8000}} | Offer the files of this folder to others in the network
+ip -br link | Show the network cards with their hardware addresses
+ip neigh | Show the other devices that this computer has seen in the network
+ip route get {{address=1.1.1.1}} | Show which card and route are used to an address
+sudo ethtool {{card=eth0}} | Show the speed of a network card, and whether a cable is in it
+iw dev | Show the wireless cards and the network they are in
+ss -s | Count the open connections
+
+[Windows network]
+ipconfig | Show the addresses of this computer
+ipconfig /all | Show all network cards with hardware addresses, DHCP, and name servers
+ipconfig /flushdns | Forget the addresses of names that were looked up
+! ipconfig /release | Give back the address from DHCP. The connection is lost until it is renewed
+ipconfig /renew | Get a new address from DHCP
+Get-NetAdapter | PowerShell: show the network cards with their state and speed
+Get-NetIPConfiguration | PowerShell: show address, gateway, and name servers of each card
+Get-NetIPAddress -AddressFamily IPv4 | PowerShell: show the addresses in a list
+Get-NetAdapterStatistics | PowerShell: show the traffic of network cards
+Get-NetTCPConnection -State Listen | PowerShell: show the open ports
+Test-NetConnection {{host}} -Port {{port=443}} | PowerShell: test whether a port is open
+Resolve-DnsName {{name}} | PowerShell: look up the address of a name
+Get-NetFirewallProfile | PowerShell: show whether the firewall is on
+! Restart-NetAdapter -Name '{{card=Ethernet}}' | PowerShell as administrator: turn a network card off and on
+getmac /v | Show the hardware addresses
+route print | Show the routes
+arp -a | Show the other devices that this computer has seen in the network
+netstat -ano | Show connections and open ports, with the process numbers
+tasklist /fi "PID eq {{pid}}" | Show the program with a process number
+ping {{host}} | Test whether a host answers
+tracert {{host}} | Show the way to a host
+pathping {{host}} | Show where on the way to a host packets are lost. Takes some minutes
+nslookup {{name}} | Look up the address of a name
+netsh wlan show interfaces | Show the wireless network, and how strong it is
+netsh interface ipv4 show config | Show the settings of each network card
+pktmon start --capture --comp nics --pkt-size 0 --log-mode real-time | As administrator: watch packets until Ctrl+C
+pktmon stop | As administrator: end the watching of packets
+
+[macOS network]
+ifconfig | Show the network cards with their addresses
+ipconfig getifaddr {{card=en0}} | Show the address of a card
+networksetup -listallhardwareports | Show which card is which, with hardware addresses
+networksetup -getinfo '{{service=Wi-Fi}}' | Show address, router, and how they were set
+networksetup -getdnsservers '{{service=Wi-Fi}}' | Show the name servers that were set by hand
+scutil --dns | Show which name servers are used
+netstat -rn | Show the routes
+route -n get {{address=default}} | Show which card and router are used to an address
+arp -an | Show the other devices that this computer has seen in the network
+sudo lsof -nP -iTCP -sTCP:LISTEN | Show open ports, with the programs behind them
+nettop | Show live which programs use the network
+networkQuality | Measure how fast the internet connection is
+sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder | Forget the addresses of names that were looked up
+sudo tcpdump -ni {{card=en0}} | Watch the packets of a card
 
 [New server]
 timedatectl | Show the time and its zone

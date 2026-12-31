@@ -13,6 +13,7 @@ pub mod kubernetes;
 pub mod link;
 pub mod linux;
 pub mod local;
+pub mod packets;
 pub mod profile;
 pub mod root;
 pub mod scp;

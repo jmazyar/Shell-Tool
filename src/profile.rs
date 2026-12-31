@@ -1,5 +1,6 @@
 //! A saved connection, and the settings of the app.
 
+use crate::packets::Packet;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -273,6 +274,7 @@ pub struct Settings {
     pub speed_limit: u64,
     pub profiles: Vec<Profile>,
     pub snippets: Vec<Snippet>,
+    pub packets: Vec<Packet>,
     /// The keys of the servers that the user trusts.
     pub hosts: BTreeMap<String, String>,
 }
@@ -289,6 +291,7 @@ impl Default for Settings {
             speed_limit: 0,
             profiles: Vec::new(),
             snippets: Vec::new(),
+            packets: Vec::new(),
             hosts: BTreeMap::new(),
         }
     }
