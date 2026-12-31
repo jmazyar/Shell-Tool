@@ -116,9 +116,9 @@ THEME=blue-dark picture style "$(type 'cd shop'),$(type 'ls -la --color')" shop
 THEME=warm-light picture warm "$files" shop
 picture about 'key F1' --light
 picture system "wait 1,key ctrl+shift+e,key ctrl+shift+e,key ctrl+shift+e,wait 12" --dark shop
-picture linux "$(at 590 498),wait 1" --light
+picture linux "$(at 590 528),wait 1" --light
 picture welcome '' --light
-picture compose "$(at 745 498),wait 1,$(at 300 190),wait 1" --light
+picture compose "$(at 745 528),wait 1,$(at 300 190),wait 1" --light
 picture connection 'key ctrl+shift+n,wait 1' --light
 picture password 'wait 2' --dark shelltool@127.0.0.1:2222
 picture narrow "wait 1,windowsize \"\$window\" 640 400,wait 1" --light local

@@ -1530,7 +1530,7 @@ impl Import {
 }
 
 /// What the first page offers, and the group of commands for it.
-const TOPICS: [(&str, &str); 9] = [
+const TOPICS: [(&str, &str); 12] = [
     ("Finding a problem", "What is wrong?"),
     ("Files and folders", "Files and folders"),
     ("Text and search", "Text and search"),
@@ -1540,6 +1540,9 @@ const TOPICS: [(&str, &str); 9] = [
     ("Permissions", "Permissions"),
     ("Updates and packages", "Packages"),
     ("A new server", "New server"),
+    ("Docker containers", "Docker"),
+    ("Compose services", "Docker Compose"),
+    ("Kubernetes pods", "Kubernetes"),
 ];
 
 /// A row in the middle. `width` is without the space between.

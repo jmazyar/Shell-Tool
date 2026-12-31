@@ -277,33 +277,75 @@ git restore --staged {{file}} | Unstage a file
 ! git reset --hard {{commit=HEAD}} | Throw away all changes since a commit
 
 [Docker]
-docker ps -a | List all containers
-docker images | List all images
+docker ps | List the containers that run
+docker ps -a | List all containers, stopped ones too
+docker logs --tail 100 {{container}} | Show the last lines of the log of a container
 docker logs -f --tail 100 {{container}} | Follow the log of a container
+docker logs --since {{time=10m}} -t {{container}} | Show the newest part of a log, with times
 docker exec -it {{container}} sh | Open a shell in a container
+docker exec -it {{container}} bash | Open Bash in a container, where it has it
+docker exec -it -u root {{container}} sh | Open a shell in a container as root
+docker exec {{container}} {{command=env}} | Run one command in a container
+docker start {{container}} | Start a stopped container
+! docker restart {{container}} | Restart a container
+! docker stop {{container}} | Stop a container
+! docker kill {{container}} | Stop a container at once, when stop does not help
+! docker rm {{container}} | Delete a stopped container
+! docker rm -f {{container}} | Stop and delete a container
 docker run --rm -it {{image=alpine}} sh | Try an image, and remove the container afterwards
 docker run -d --name {{name}} -p {{port=8080}}:80 {{image=nginx}} | Run a container in the background
-! docker stop {{container}} | Stop a container
-! docker rm -f {{container}} | Stop and delete a container
+docker run -d --name {{name}} --restart unless-stopped -p {{port=8080}}:80 -v {{volume=data}}:{{folder=/data}} -e {{variable=TZ}}={{value=UTC}} {{image=nginx}} | Run a container that starts with the computer, with a volume and a variable
+docker update --restart unless-stopped {{container}} | Start a container again by itself, and with the computer
+docker rename {{container}} {{name}} | Give a container another name
 docker inspect {{container}} | Show all details of a container
+docker port {{container}} | Show which ports of a container can be reached
+docker top {{container}} | Show the processes in a container
+docker diff {{container}} | Show which files changed in a container since its start
 docker stats --no-stream | Show the memory and processor use of all containers
-docker build -t {{name}} . | Build an image from the Dockerfile of this folder
 docker cp {{container}}:{{file}} . | Copy a file out of a container
-docker system df | Show how much space Docker takes
-! docker system prune | Delete stopped containers, and networks and images without use
+docker cp {{file}} {{container}}:{{folder=/tmp}} | Copy a file into a container
+docker images | List all images
+docker pull {{image=nginx}} | Download an image, or its newest version
+docker build -t {{name}} . | Build an image from the Dockerfile of this folder
+docker build --no-cache --pull -t {{name}} . | Build an image again from the start
+docker history {{image}} | Show the layers of an image and their size
+docker tag {{image}} {{new name}} | Give an image another name
+docker login {{registry=docker.io}} | Sign in to a registry. The password may be kept in a file.
+docker logout {{registry=docker.io}} | Sign out of a registry
+docker push {{image}} | Upload an image to its registry
+! docker save {{image}} | gzip > {{file=image.tar.gz}} | Save an image in a file
+docker load -i {{file=image.tar.gz}} | Load an image from a file
+! docker rmi {{image}} | Delete an image
+! docker image prune -a | Delete all images without a container
+! docker container prune | Delete all stopped containers
+docker volume ls | List all volumes
+docker volume inspect {{volume}} | Show where a volume is kept
+! docker volume rm {{volume}} | Delete a volume with its data
 ! docker volume prune | Delete volumes without use, with their data
 docker network ls | List all networks
+docker network inspect {{network=bridge}} | Show which containers are in a network
+docker network connect {{network}} {{container}} | Put a container in a network
+docker system df | Show how much space Docker takes
+! docker builder prune | Delete the cache of builds
+! docker system prune | Delete stopped containers, and networks and images without use
 
 [Docker Compose]
 docker compose up -d | Start everything in the background
+docker compose up -d {{service}} | Start one service, with what it needs
+docker compose ps | Show the services and their state
+docker compose ls | List all projects that run
+docker compose logs -f --tail 100 | Follow the logs of all services
+docker compose logs -f --tail 100 {{service}} | Follow the log of a service
+docker compose exec {{service}} sh | Open a shell in a service
+docker compose run --rm {{service}} sh | Open a shell in a new container of a service
+! docker compose restart {{service}} | Restart a service
+! docker compose stop | Stop everything, and keep the containers
 ! docker compose down | Stop and delete the containers. Volumes stay.
 ! docker compose down -v | Stop everything, and delete the volumes with their data
-docker compose ps | Show the services and their state
-docker compose logs -f --tail 100 {{service}} | Follow the log of a service
 docker compose pull && docker compose up -d | Update all images
 docker compose up -d --build | Build again and start
-! docker compose restart {{service}} | Restart a service
-docker compose exec {{service}} sh | Open a shell in a service
+docker compose up -d --force-recreate {{service}} | Make the container of a service again
+docker compose top | Show the processes of all services
 docker compose config | Check the file, and show it with all values filled in
 
 [Kubernetes]
