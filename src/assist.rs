@@ -1121,7 +1121,7 @@ mod tests {
         assert!(
             first(FileKind::Yaml, "a: 1\na: 2\n")
                 .1
-                .contains("not valid")
+                .contains("a is there twice")
         );
 
         let kubernetes = FileKind::Kubernetes;

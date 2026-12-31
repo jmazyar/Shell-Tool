@@ -229,6 +229,19 @@ fn is_lost(error: &io::Error) -> bool {
     )
 }
 
+/// Connects both sides again, a little later each time.
+fn open_again(request: &Request, tries: &mut u32) -> io::Result<(Box<dyn Files>, Box<dyn Files>)> {
+    loop {
+        *tries += 1;
+        thread::sleep(Duration::from_millis(500) * *tries);
+        let from = request.from.files();
+        match from.and_then(|from| Ok((from, request.to.files()?))) {
+            Err(error) if is_lost(&error) && *tries < TRIES => {}
+            result => return result,
+        }
+    }
+}
+
 fn run(request: &Request, shared: &Arc<Shared>) -> io::Result<String> {
     let mut going = |now: &str| {
         if !now.is_empty() {
@@ -322,11 +335,8 @@ fn run(request: &Request, shared: &Arc<Shared>) -> io::Result<String> {
                         break;
                     }
                     Err(error) if is_lost(&error) && tries < TRIES => {
-                        tries += 1;
-                        thread::sleep(Duration::from_millis(500) * tries);
                         shared.done.store(done, Ordering::Relaxed);
-                        from = request.from.files().map_err(named)?;
-                        to = request.to.files().map_err(named)?;
+                        (from, to) = open_again(request, &mut tries).map_err(named)?;
                     }
                     Err(error) => return Err(named(error)),
                 }

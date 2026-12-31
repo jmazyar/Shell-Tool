@@ -10,13 +10,15 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 use suppaftp::list::{File, ListParser};
 use suppaftp::types::FileType;
-use suppaftp::{Encoding, FtpError, Mode, RustlsConnector, RustlsFtpStream, Status};
+use suppaftp::{
+    DataStream, Encoding, FtpError, Mode, RustlsConnector, RustlsFtpStream, Status, TlsStream,
+};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -416,6 +418,19 @@ impl Files for Ftp {
     fn write(&mut self, path: &str, _size: u64, from: &mut dyn Read) -> io::Result<()> {
         let mut data = self.stream.put_with_stream(path).map_err(failed)?;
         crate::files::copy(from, &mut data)?;
+        if let DataStream::Ssl(stream) = data.get_mut() {
+            // Many servers want every connection to continue the first one. Each
+            // takes a ticket for that, and brings a new one. Without reading it
+            // here, there would soon be none left.
+            let tls = stream.mut_ref();
+            // An empty file has not even begun yet.
+            tls.flush()?;
+            tls.conn.send_close_notify();
+            tls.flush()?;
+            let _ = tls.sock.shutdown(Shutdown::Write);
+            let _ = tls.sock.set_read_timeout(Some(Duration::from_secs(2)));
+            while matches!(tls.read(&mut [0; 1024]), Ok(read) if read > 0) {}
+        }
         data.finish().map_err(failed)
     }
 }

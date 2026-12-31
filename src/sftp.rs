@@ -22,6 +22,10 @@ fn failed(error: Error) -> io::Error {
                 io::Error::new(io::ErrorKind::TimedOut, "The server does not answer.")
             }
             Error::IO(text) => io::Error::new(io::ErrorKind::NotConnected, text),
+            // This is how the library says that the session has ended.
+            Error::UnexpectedBehavior(_) => {
+                io::Error::new(io::ErrorKind::NotConnected, "The connection was lost.")
+            }
             error => io::Error::other(error.to_string()),
         };
     };
@@ -41,6 +45,14 @@ fn failed(error: Error) -> io::Error {
         _ => return io::Error::other(status.error_message.clone()),
     };
     io::Error::new(kind, text)
+}
+
+/// The same for errors while a file is copied, which are inside of others.
+fn copy_failed(error: io::Error) -> io::Error {
+    match error.downcast::<Error>() {
+        Ok(error) => failed(error),
+        Err(error) => error,
+    }
 }
 
 fn entry(name: String, link: bool, about: &Metadata) -> Entry {
@@ -154,9 +166,9 @@ impl Files for Sftp {
         let mut file = wait_for(self.session.open(path)).map_err(failed)?;
         let mut buffer = vec![0; 256 * 1024];
         loop {
-            let read = wait_for(file.read(&mut buffer))?;
+            let read = wait_for(file.read(&mut buffer)).map_err(copy_failed)?;
             if read == 0 {
-                return wait_for(file.close());
+                return wait_for(file.close()).map_err(copy_failed);
             }
             to.write_all(&buffer[..read])?;
         }
@@ -171,9 +183,10 @@ impl Files for Sftp {
                 return wait_for(async {
                     file.flush().await?;
                     file.close().await
-                });
+                })
+                .map_err(copy_failed);
             }
-            wait_for(file.write_all(&buffer[..read]))?;
+            wait_for(file.write_all(&buffer[..read])).map_err(copy_failed)?;
         }
     }
 }
