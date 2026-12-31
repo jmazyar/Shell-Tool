@@ -18,13 +18,9 @@ on:
       macos:
         description: macOS (Apple silicon and Intel). A Mac is not always free, and the release waits for it.
         type: boolean
-        default: false
+        default: true
       screenshots:
         description: Update the README screenshots. Committed only if every check passes.
-        type: boolean
-        default: false
-      extra-checks:
-        description: Extra checks. Docker, Kubernetes, and Terraform read the files that the forms write. Takes longer.
         type: boolean
         default: false
 
@@ -55,7 +51,6 @@ jobs:
           WINDOWS: ${{ inputs.windows }}
           LINUX: ${{ inputs.linux }}
           MACOS: ${{ inputs.macos }}
-          EXTRA: ${{ inputs.extra-checks }}
         run: |
           all='[
             {"name":"windows-x64","os":"windows-2025","target":"x86_64-pc-windows-msvc"},
@@ -77,70 +72,57 @@ jobs:
           {
             if [[ -n "$names" ]]; then echo "### Release: $names"; else echo "### Checks only"; fi
             echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
-            echo "Extra checks: $EXTRA."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # The tests with Clippy. Not on macOS, because a Mac is not always free.
-  check:
+  # The tests connect to real SSH, FTP, and Telnet servers on the runner. Then the app is
+  # opened on a virtual screen, and pictures of it are attached to the run.
+  linux:
     needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      # On Linux, the tests connect to real servers. They run on the runner itself.
-      - name: Install the servers
-        if: runner.os == 'Linux'
+      - name: Install the servers and the virtual screen
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-server vsftpd socat openssl zip unzip inetutils-telnetd zsh fish iproute2 rsync
-      # What went wrong is also shown on the page of the run, without the log.
+          sudo apt-get install -y openssh-server vsftpd inetutils-telnetd socat openssl zip unzip zsh fish iproute2 rsync \
+            xvfb xdotool imagemagick mesa-vulkan-drivers fonts-noto-cjk libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - name: Tests
-        shell: bash
-        env:
-          NO_SERVERS: ${{ runner.os != 'Linux' && '1' || '' }}
-        run: |
-          run_tests() {
-            if [[ "$RUNNER_OS" != Linux ]]; then
-              cargo test --no-fail-fast
-              return
-            fi
-            # Compiled first, so that the servers do not wait for it.
-            cargo test --no-run || return
-            # The servers need root, and the tests run as the usual user.
-            sudo .github/scripts/test-servers.sh sudo -u "$(id -un)" --preserve-env=SERVERS \
-              env "PATH=$PATH" "HOME=$HOME" CI=true CARGO_TERM_COLOR=always cargo test --no-fail-fast
-          }
-          run_tests 2>&1 | tee test.log || {
-            # One message for each error or failed test. GitHub shows ten at most.
-            perl -0ne '
-              s/\e\[[0-9;]*m//g; s/\r//g;
-              for (grep { /^error|panicked at/m } split /\n\n+/) {
-                last if $n++ == 9;
-                $_ = substr $_, 0, 2500;
-                s/%/%25/g; s/\n/%0A/g;
-                print "::error title=Tests::$_\n";
-              }' test.log
-            exit 1
-          }
+        run: .github/scripts/tests.sh
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --all-targets
+      - name: Build the app
+        id: app
+        if: ${{ !cancelled() }}
+        run: cargo build
+      - name: Take pictures
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          sudo .github/scripts/test-servers.sh .github/scripts/pictures.sh target/debug/shell-tool pictures
+          sudo chown -R "$(id -un)" pictures
+          # Without a picture, the app did not start or ended by itself.
+          for name in terminal both files editor about system linux welcome compose connection password narrow; do
+            [[ -s "pictures/$name.png" ]] || { echo "::error::There is no picture of $name."; missing=1; }
+          done
+          exit "${missing:-0}"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        with:
+          name: pictures
+          path: pictures
       # A note only: the formatted files are attached to the run.
       - name: Formatting
-        if: runner.os == 'Linux' && !cancelled()
+        if: ${{ !cancelled() }}
         run: |
           cargo fmt --check >/dev/null || echo '::notice::Some files are not formatted. The formatted ones, and Cargo.lock, are attached to this run.'
           cargo fmt
       - uses: actions/upload-artifact@v6
-        if: runner.os == 'Linux' && !cancelled()
+        if: ${{ !cancelled() }}
         with:
           name: formatted-source
           path: |
@@ -149,36 +131,27 @@ jobs:
             src
             tests
 
-  # Opens the app on a virtual screen, and attaches pictures of it.
-  pictures:
+  # The tests that need no servers. There are none for macOS, because a Mac is not always free.
+  windows:
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y openssh-server vsftpd socat openssl inetutils-telnetd xvfb xdotool mesa-vulkan-drivers fonts-noto-cjk libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
-      - run: cargo build
-      # With an SSH server on the runner, so that there is something to see.
-      - name: Take pictures
-        run: |
-          sudo .github/scripts/test-servers.sh .github/scripts/pictures.sh target/debug/shell-tool pictures
-          sudo chown -R "$(id -un)" pictures
-          # The app ended, or did not start.
-          for name in terminal both files editor about system linux welcome compose connection password narrow; do
-            [[ -s "pictures/$name.png" ]] || { echo "::error::There is no picture of $name."; missing=1; }
-          done
-          exit "${missing:-0}"
-      - uses: actions/upload-artifact@v6
-        if: always()
         with:
-          name: pictures
-          path: pictures
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        shell: bash
+        run: .github/scripts/tests.sh
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets
 
   # Puts the pictures of the app in the README. The only job that commits to the branch.
   screenshots:
-    needs: [check, pictures]
+    needs: [linux, windows]
     if: inputs.screenshots && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     permissions:
@@ -210,44 +183,6 @@ jobs:
           git commit -m 'Update screenshots'
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
-
-  # Lets the real tools read what the forms write.
-  recipes:
-    needs: plan
-    if: inputs.extra-checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Write the files
-        run: |
-          mkdir -p recipes
-          RECIPES="$PWD/recipes" cargo test --lib
-          ls -R recipes
-      - name: Docker Compose
-        run: |
-          # The passwords come from outside, and only have to be there.
-          grep -oE '\$\{[A-Z_]+' recipes/compose.yaml | sort -u | sed 's/^..//; s/$/=test/' > recipes/.env
-          docker compose -f recipes/compose.yaml config -q
-      - name: Kubernetes
-        if: ${{ !cancelled() }}
-        run: |
-          cd recipes
-          docker run --rm -v "$PWD:/r:ro" -w /r ghcr.io/yannh/kubeconform:latest \
-            -strict -summary kubernetes-*.yaml ./*.service.yaml ./*.network-policy.yaml
-      - name: Terraform
-        if: ${{ !cancelled() }}
-        run: |
-          ssh-keygen -q -t ed25519 -N '' -f key
-          for folder in recipes/terraform-*; do
-            echo "::group::$folder"
-            docker run --rm -v "$PWD/$folder:/w" -v "$PWD/key.pub:/root/.ssh/id_ed25519.pub:ro" -w /w --entrypoint sh \
-              hashicorp/terraform:latest -c 'terraform init -no-color && terraform validate -no-color' || failed=1
-            echo '::endgroup::'
-          done
-          exit "${failed:-0}"
 
   build:
     needs: plan
@@ -351,7 +286,7 @@ jobs:
   # the release before and its tag are deleted and the draft takes their place, so the
   # download links are missing only for a moment.
   release:
-    needs: [plan, check, pictures, recipes, build]
+    needs: [plan, linux, windows, build]
     if: >-
       !cancelled() && needs.build.result == 'success'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')

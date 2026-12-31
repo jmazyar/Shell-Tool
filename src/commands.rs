@@ -176,11 +176,6 @@ mod tests {
         for recipe in RECIPES.iter() {
             let text = fill(recipe.text, &blanks(recipe.text));
             assert_eq!(check_part(recipe, &text), [], "{}", recipe.title);
-            if let (Some(file), Ok(folder)) = (recipe.file, std::env::var("RECIPES")) {
-                let title = recipe.title.replace(' ', "-");
-                let file = file.rsplit('/').next().unwrap();
-                std::fs::write(format!("{folder}/{title}.{file}"), text + "\n").unwrap();
-            }
         }
     }
 

@@ -536,12 +536,6 @@ mod tests {
             let text = project.write();
             assert!(!text.contains('@') || text.contains("ssh "), "{text}");
             assert_eq!(check(FileKind::Terraform, &text), []);
-            if let Ok(folder) = std::env::var("RECIPES") {
-                let name = provider.to_lowercase().replace(' ', "-");
-                let folder = format!("{folder}/terraform-{name}");
-                std::fs::create_dir_all(&folder).unwrap();
-                std::fs::write(format!("{folder}/main.tf"), &text).unwrap();
-            }
         }
     }
 

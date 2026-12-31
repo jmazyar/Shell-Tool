@@ -389,9 +389,6 @@ mod tests {
                 .find(|f| f["kind"].as_str() == Some("Secret"))
                 .unwrap();
             assert_eq!(secret["stringData"]["PASSWORD"].as_str(), Some("a: \"b\""));
-            if let Ok(folder) = std::env::var("RECIPES") {
-                std::fs::write(format!("{folder}/kubernetes-{kind}.yaml"), &text).unwrap();
-            }
         }
         assert!(App::default().problems().is_empty());
     }

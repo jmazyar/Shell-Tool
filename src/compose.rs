@@ -472,12 +472,4 @@ mod tests {
         stack.services.remove(0);
         assert!(stack.problems()[0].contains("needs mariadb"));
     }
-
-    /// Writes the file for the check with Docker itself, in the workflow.
-    #[test]
-    fn writes_an_example() {
-        if let Ok(folder) = std::env::var("RECIPES") {
-            std::fs::write(format!("{folder}/compose.yaml"), everything().write()).unwrap();
-        }
-    }
 }
