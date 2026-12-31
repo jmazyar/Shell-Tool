@@ -1,0 +1,5 @@
+# The same line breaks on every system. The texts in assets are built into the
+# app, and shells do not run scripts with those of Windows.
+* text=auto eol=lf
+*.png binary
+*.ico binary

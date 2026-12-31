@@ -46,7 +46,6 @@ struct Shared {
     cancel: AtomicBool,
     done: AtomicU64,
     all: AtomicU64,
-    files: AtomicU64,
     now: Mutex<String>,
     result: Mutex<Option<Result<String, String>>>,
 }
