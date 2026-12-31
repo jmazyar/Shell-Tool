@@ -34,7 +34,8 @@ impl Encoding {
         let wide = |bytes: &[u8], number: fn([u8; 2]) -> u16| {
             let (pairs, rest) = bytes.as_chunks::<2>();
             let numbers: Vec<u16> = pairs.iter().map(|pair| number(*pair)).collect();
-            rest.is_empty().then(|| String::from_utf16(&numbers).ok())?
+            let text = String::from_utf16(&numbers).ok();
+            text.filter(|_| rest.is_empty())
         };
         let (text, encoding) = match bytes {
             [0xef, 0xbb, 0xbf, rest @ ..] => {

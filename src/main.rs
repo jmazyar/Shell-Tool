@@ -18,6 +18,7 @@ mod task;
 mod terminal;
 mod theme;
 mod update;
+mod viewer;
 
 use eframe::egui;
 use shell_core::profile::Theme;

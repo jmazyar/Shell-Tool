@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts servers on this computer and runs the tests that need them. Made for
 # the workflow: it adds a user named shelltool. Needs root, and the packages
-# openssh-server, vsftpd, socat, openssl, zip, unzip, and a telnetd.
+# openssh-server, vsftpd, socat, openssl, tcpdump, zip, unzip, and a telnetd.
 # Usage: test-servers.sh <command that runs the tests> ...
 set -euo pipefail
 

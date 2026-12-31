@@ -257,7 +257,7 @@ impl Log {
         let kept = &data[..data.len().min(64 * 1024)];
         self.kept += kept.len();
         self.entries.push_back(Entry {
-            time: jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string(),
+            time: jiff::ZonedDateTime::now().strftime("%H:%M:%S%.3f").to_string(),
             what,
             text,
             data: kept.to_vec(),

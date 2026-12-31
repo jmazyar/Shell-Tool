@@ -8,9 +8,12 @@ use crate::root::Sudo;
 use crate::wsl::Wsl;
 use crate::{ftp, scp, sftp, ssh};
 use std::collections::BTreeMap;
-use std::io::{self, Write};
-use std::process::{Command, Stdio};
+use std::io::{self, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// The keys of servers that the user trusts, by their address.
 pub type Hosts = Arc<Mutex<BTreeMap<String, String>>>;
@@ -102,23 +105,9 @@ impl Link {
     /// Runs a script that reads `input`, on the computer of the files.
     pub fn sh(&self, script: &str, input: &[u8]) -> io::Result<ssh::Done> {
         if self.profile.kind.is_ssh() {
-            // The shell of the user may be another one.
-            let command = format!("exec sh -c {}", quoted(script));
-            return self.ssh()?.feed(&command, input);
+            return self.ssh()?.feed(&for_ssh(script), input);
         }
-        let mut command = match &self.wsl {
-            Some(wsl) => wsl.command(script),
-            None => {
-                let mut command = Command::new("sh");
-                command.args(["-c", script]);
-                command
-            }
-        };
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let mut child = self.start(script)?;
         if let Some(mut to) = child.stdin.take() {
             // If it stops to read, its messages tell why.
             let _ = to.write_all(input);
@@ -128,6 +117,85 @@ impl Link {
             status: done.status.code().map(i32::cast_unsigned),
             output: done.stdout,
             errors: done.stderr,
+        })
+    }
+
+    fn start(&self, script: &str) -> io::Result<Child> {
+        let mut command = match &self.wsl {
+            Some(wsl) => wsl.command(script),
+            None => {
+                let mut command = Command::new("sh");
+                command.args(["-c", script]);
+                command
+            }
+        };
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    }
+
+    /// Runs a script, and passes on what it prints as it comes. When `going`
+    /// returns false, its input ends, and then the script should, too.
+    pub fn follow(
+        &self,
+        script: &str,
+        input: &[u8],
+        going: &dyn Fn() -> bool,
+        to: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<ssh::Done> {
+        if self.profile.kind.is_ssh() {
+            return self.ssh()?.follow(&for_ssh(script), input, going, to);
+        }
+        let mut child = self.start(script)?;
+        let mut stdin = child.stdin.take();
+        if let Some(to) = &mut stdin {
+            let _ = to.write_all(input);
+        }
+        let mut output = child.stdout.take().expect("it is piped");
+        let mut errors = child.stderr.take().expect("it is piped");
+        // With a limit, so that a slow reader slows down the program.
+        let (sender, chunks) = sync_channel(16);
+        thread::spawn(move || {
+            let mut buffer = vec![0; 64 * 1024];
+            while let Ok(read @ 1..) = output.read(&mut buffer) {
+                if sender.send(buffer[..read].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let errors = thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = errors.read_to_end(&mut text);
+            text
+        });
+        let mut problem = None;
+        let mut ends = None;
+        loop {
+            if stdin.is_some() && (problem.is_some() || !going()) {
+                stdin = None;
+                ends = Some(Instant::now() + ssh::PATIENCE);
+            }
+            if ends.is_some_and(|ends| Instant::now() > ends) {
+                let _ = child.kill();
+                return problem.map_or(Ok(ssh::Done::default()), Err);
+            }
+            match chunks.recv_timeout(Duration::from_millis(100)) {
+                Ok(data) if problem.is_none() => problem = to(&data).err(),
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        drop(stdin);
+        let status = child.wait()?;
+        if let Some(problem) = problem {
+            return Err(problem);
+        }
+        Ok(ssh::Done {
+            status: status.code().map(i32::cast_unsigned),
+            output: Vec::new(),
+            errors: errors.join().unwrap_or_default(),
         })
     }
 
@@ -193,6 +261,11 @@ impl Link {
     }
 }
 
+/// The shell of the user may be another one than `sh`.
+fn for_ssh(script: &str) -> String {
+    format!("exec sh -c {}", quoted(script))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +284,30 @@ mod tests {
         };
         assert!(of("bash").is_local());
         assert!(!of("wsl.exe -d Debian").is_local());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_a_script_until_it_is_stopped() {
+        let link = Link::local(Arc::new(|_| None));
+        let seen = AtomicUsize::new(0);
+        // `cat` runs until its input ends.
+        let done = link.follow(
+            "read line; echo \"$line\"; cat; echo end >&2; exit 3",
+            b"start\n",
+            &|| seen.load(Ordering::Relaxed) == 0,
+            &mut |data| {
+                assert_eq!(data, b"start\n");
+                seen.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            },
+        );
+        let done = done.unwrap();
+        assert_eq!((done.status, &done.errors[..]), (Some(3), &b"end\n"[..]));
+        let failed = link.follow("echo x; cat", b"", &|| true, &mut |_| {
+            Err(io::ErrorKind::InvalidData.into())
+        });
+        assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

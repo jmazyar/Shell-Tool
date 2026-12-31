@@ -12,7 +12,7 @@ use std::future::Future;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
@@ -20,6 +20,8 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(20);
+/// How long a program may need to end when it should.
+pub const PATIENCE: Duration = Duration::from_secs(5);
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
@@ -256,6 +258,59 @@ impl Connection {
             }
         }
         done.worked().map(drop)
+    }
+
+    /// The same for a command that runs until its input ends. That is when
+    /// `going` returns false.
+    pub fn follow(
+        &self,
+        command: &str,
+        input: &[u8],
+        going: &dyn Fn() -> bool,
+        to: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<Done> {
+        let mut channel = wait_for(async {
+            let channel = self.channel().await?;
+            channel.exec(true, command).await.map_err(error)?;
+            if !input.is_empty() {
+                channel.data_bytes(input.to_vec()).await.map_err(error)?;
+            }
+            io::Result::Ok(channel)
+        })?;
+        let mut done = Done::default();
+        let mut problem = None;
+        let mut ends = None;
+        loop {
+            if ends.is_none() && (problem.is_some() || !going()) {
+                let _ = wait_for(channel.eof());
+                ends = Some(Instant::now() + PATIENCE);
+            }
+            if ends.is_some_and(|ends| Instant::now() > ends) {
+                let _ = wait_for(channel.close());
+                break;
+            }
+            // Looks again at `going` when nothing comes.
+            let next = async { timeout(Duration::from_millis(200), channel.wait()).await };
+            let message = match wait_for(next) {
+                Ok(Some(message)) => message,
+                Ok(None) => break,
+                Err(_) => continue,
+            };
+            match message {
+                ChannelMsg::Data { data } if problem.is_none() => problem = to(&data).err(),
+                ChannelMsg::ExtendedData { data, .. } => done.errors.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => done.status = Some(exit_status),
+                ChannelMsg::Failure => {
+                    return Err(io::Error::other("The server does not run commands."));
+                }
+                _ => {}
+            }
+        }
+        match problem {
+            Some(problem) => Err(problem),
+            None if ends.is_none() && self.is_closed() => Err(lost()),
+            None => Ok(done),
+        }
     }
 
     /// Runs a shell until it ends, or `inputs` is closed.

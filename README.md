@@ -40,6 +40,7 @@
 - [Linux commands](#linux-commands)
 - [Docker, Kubernetes, Terraform, and Ansible](#docker-kubernetes-terraform-and-ansible)
 - [Sending packets](#sending-packets)
+- [Watching packets](#watching-packets)
 - [The editor](#the-editor)
 - [Settings and passwords](#settings-and-passwords)
 - [Color styles](#color-styles)
@@ -53,6 +54,7 @@
 - **The state of a server at a glance:** load, processes, services, logs, open ports, and containers. Nothing has to be installed on it.
 - **More than 400 commands** to search, explained in a few words. Fill in the blanks and run them.
 - **A packet sender** for TCP and UDP, to test servers and devices. It can also listen on a port and answer.
+- **A packet viewer** for the network of your computer or a server, without a driver. Its files open in Wireshark.
 - **Forms** that write files for Docker Compose, Kubernetes, Terraform, and Ansible, and put together commands such as `find`, `rsync`, and `chmod`.
 - **An editor** for files on the server, with suggestions and checks for these files and others.
 - **No traces.** Nothing is written to the computer until you save something. Local shells keep no history.
@@ -188,6 +190,24 @@ In Compose files, passwords are variables that you set outside of the file. A Ku
 - Click a line in the list to see all of its data. The list is only kept in memory.
 
 Give a packet a name and choose **Save** to keep it in the settings file. Only send to computers that you are allowed to test.
+
+## Watching packets
+
+**Tools → Watch packets…** shows what goes through a network card, and explains it: Ethernet, VLAN, ARP, IPv4, IPv6, ICMP, TCP, UDP, DNS, DHCP, HTTP, the start of TLS connections, and more. It uses what the system has already:
+
+| Where | With | |
+| --- | --- | --- |
+| Linux, WSL, and servers over SSH | `tcpdump`, which may have to be installed | Live. Asks for the password of `sudo`. |
+| macOS | `tcpdump` | Live. Asks for the password of `sudo`. |
+| Windows | `pktmon`, in current versions of Windows 10 and 11 | Asks for administrator rights. The packets are shown after you choose **Stop**. |
+
+- **Choose what to read** before you start, such as `port 443` or `host 10.0.0.5`. This is not there for Windows.
+- **Choose what to show** at any time: `dns example` has both words, and `-10.0.0.5` leaves an address out.
+- Click a packet to see its parts and its bytes. **Only this conversation** hides everything else.
+- **File…** opens `.pcap` and `.pcapng` files, and saves what is shown for Wireshark.
+- Over SSH, the connection of the app itself is left out.
+
+The packets are only kept in memory, up to 200,000 of them. On Windows, they are in a temporary file until they are shown, and then it is deleted. What is encrypted stays encrypted. Only watch networks that you are allowed to.
 
 ## The editor
 

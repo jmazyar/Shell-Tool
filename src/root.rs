@@ -4,6 +4,7 @@ use crate::ask::{Field, Question, cancelled};
 use crate::files::{Entry, name_of, quoted};
 use crate::link::{Link, lock};
 use crate::scp::read_stat;
+use crate::ssh::Done;
 use std::io;
 
 /// How commands become root. Known once it was tried.
@@ -17,6 +18,15 @@ pub struct Sudo {
 impl Drop for Sudo {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.password);
+    }
+}
+
+impl Sudo {
+    /// The script, run as root.
+    fn script(&self, script: &str) -> String {
+        // An empty line ends what `sudo` wrote to ask for the password.
+        let script = format!("echo >&2; LC_ALL=C; export LC_ALL\n{script}");
+        format!("{}sh -c {}", self.before, quoted(&script))
     }
 }
 
@@ -70,14 +80,29 @@ fn sudo(link: &Link) -> io::Result<Sudo> {
 
 fn run(link: &Link, script: &str, input: &[u8]) -> io::Result<Vec<u8>> {
     let sudo = sudo(link)?;
-    // An empty line ends what `sudo` wrote to ask for the password.
-    let script = format!("echo >&2; LC_ALL=C; export LC_ALL\n{script}");
     let input = zeroize::Zeroizing::new([sudo.password.as_bytes(), input].concat());
-    let mut done = link.sh(&format!("{}sh -c {}", sudo.before, quoted(&script)), &input)?;
+    let done = link.sh(&sudo.script(script), &input)?;
+    without_first_line(done).worked()
+}
+
+/// Runs a script as root, and passes on what it prints as it comes. When
+/// `going` returns false, its input ends, and then the script should, too.
+pub fn follow(
+    link: &Link,
+    script: &str,
+    going: &dyn Fn() -> bool,
+    to: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<Done> {
+    let sudo = sudo(link)?;
+    let done = link.follow(&sudo.script(script), sudo.password.as_bytes(), going, to)?;
+    Ok(without_first_line(done))
+}
+
+fn without_first_line(mut done: Done) -> Done {
     if let Some(end) = done.errors.iter().position(|byte| *byte == b'\n') {
         done.errors.drain(..=end);
     }
-    done.worked()
+    done
 }
 
 /// Splits what `STAT` printed from what comes after it.

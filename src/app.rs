@@ -8,10 +8,12 @@ use crate::settings::{Closed, FileDialog, Keeper, Unlock};
 use crate::system_view::SystemView;
 use crate::terminal::{State, Terminal};
 use crate::update::Update;
+use crate::viewer::{self, Viewer};
 use crate::{about, chrome, field, theme, update};
 use eframe::egui;
 use egui::{Color32, Context, Frame, Id, Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
 use shell_core::ask::{Answer, Asker, Question};
+use shell_core::capture::Way;
 use shell_core::files::parent;
 use shell_core::link::{Hosts, Link, lock};
 use shell_core::packets::Packet;
@@ -100,6 +102,7 @@ enum Content {
     Editor(Box<Editor>),
     Builder(Box<Builder>),
     Sender(Box<Sender>),
+    Viewer(Box<Viewer>),
 }
 
 struct Tab {
@@ -114,6 +117,7 @@ impl Tab {
             Content::Editor(editor) => editor.title(),
             Content::Builder(builder) => builder.kind.title().to_owned(),
             Content::Sender(sender) => sender.title(),
+            Content::Viewer(viewer) => viewer.title(),
         }
     }
 
@@ -467,6 +471,20 @@ impl App {
         }
     }
 
+    /// The computers whose packets can be watched.
+    fn watched(&self) -> Vec<viewer::Place> {
+        let mut places = Vec::new();
+        if Way::of(&self.local).is_some() {
+            places.push(("This computer".to_owned(), Arc::clone(&self.local)));
+        }
+        for link in self.tabs.iter().filter_map(Tab::session).map(|s| &s.link) {
+            if Way::of(link).is_some() && !link.is_local() {
+                places.push((link.profile.title(), Arc::clone(link)));
+            }
+        }
+        places
+    }
+
     /// The folders that are shown somewhere, for a file to be saved in.
     fn places(&self) -> Vec<Place> {
         let mut places: Vec<Place> = Vec::new();
@@ -683,6 +701,16 @@ impl App {
                 }
                 if item(ui, true, "Send packets…", None) {
                     self.add(Content::Sender(Box::new(Sender::new())));
+                }
+                if item(ui, true, "Watch packets…", None) {
+                    let shown = self.tabs.get(self.current).and_then(Tab::session);
+                    let link = shown.map_or(&self.local, |session| &session.link);
+                    let link = if Way::of(link).is_some() && !link.is_local() {
+                        Arc::clone(link)
+                    } else {
+                        Arc::clone(&self.local)
+                    };
+                    self.add(Content::Viewer(Box::new(Viewer::new(link))));
                 }
                 if item(ui, true, "Empty file", None) {
                     self.add(Content::Editor(Box::new(Editor::new(
@@ -1088,6 +1116,7 @@ impl App {
 
     fn content(&mut self, ui: &mut Ui, keys: bool) {
         let places = self.places();
+        let watched = self.watched();
         let settings = &self.settings;
         let editor_terminal = self.editor_terminal();
         let last = self.session;
@@ -1201,6 +1230,7 @@ impl App {
                 let keep = sender.show(ui, &settings.packets);
                 after.extend(keep.map(After::Packets));
             }
+            Content::Viewer(viewer) => viewer.show(ui, &watched),
         });
         for one in after {
             match one {

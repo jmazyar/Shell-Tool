@@ -100,7 +100,7 @@ impl Wsl {
 }
 
 /// A program without a window of its own.
-fn quiet(program: &str) -> Command {
+pub(crate) fn quiet(program: &str) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {

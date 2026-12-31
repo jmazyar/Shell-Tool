@@ -89,7 +89,7 @@ jobs:
       - name: Install the servers and the virtual screen
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-server vsftpd inetutils-telnetd socat openssl zip unzip zsh fish iproute2 rsync \
+          sudo apt-get install -y openssh-server vsftpd inetutils-telnetd socat openssl zip unzip zsh fish iproute2 rsync tcpdump \
             xvfb xdotool imagemagick mesa-vulkan-drivers fonts-noto-cjk libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - name: Tests
         run: .github/scripts/tests.sh

@@ -3,6 +3,7 @@
 
 use shell_core::archive::Format;
 use shell_core::ask::{Answer, Asker, Question};
+use shell_core::capture::{self, Capture, State, Store};
 use shell_core::files::{Entry, Files, Local, join, remove_all, sort, write_safely};
 use shell_core::link::{Hosts, Link};
 use shell_core::profile::{Kind, Profile};
@@ -644,6 +645,67 @@ fn shows_what_a_server_does() {
         assert!(!error.to_string().is_empty());
     }
     assert!(system::log_files(&link).is_ok());
+}
+
+#[test]
+fn watches_packets_of_a_server() {
+    if servers().is_none() {
+        return;
+    }
+    let link = Link::new(
+        profile(Kind::Ssh, 2222),
+        None,
+        asker(&["right-password"]).0,
+        Hosts::default(),
+    );
+    let found = capture::look(&link).unwrap();
+    assert!(found.cards.iter().any(|card| card == "lo"), "{found:?}");
+    for card in ["lo", "any"] {
+        let store = Arc::new(Mutex::new(Store::default()));
+        let capture = Capture::start(
+            Arc::clone(&link),
+            card.to_owned(),
+            String::new(),
+            Arc::clone(&store),
+            || {},
+        );
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        let seen = || {
+            let store = store.lock().unwrap();
+            let mut entries = store.entries.iter();
+            entries.any(|entry| entry.seen.to == "127.0.0.1:9")
+        };
+        while !seen() {
+            let (state, message) = (capture.state(), capture.message());
+            assert!(Instant::now() < end, "{state:?} {message:?}");
+            socket.send_to(b"hello", "127.0.0.1:9").unwrap();
+            thread::sleep(Duration::from_millis(100));
+        }
+        // Our own connection would never be quiet.
+        let count = || store.lock().unwrap().entries.len();
+        let before = count();
+        thread::sleep(Duration::from_secs(1));
+        assert!(count() < before + 500, "{before} {}", count());
+        capture.stop();
+        while capture.state() != State::Ended {
+            assert!(Instant::now() < end + Duration::from_secs(10));
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(capture.message(), None);
+    }
+    // None is left behind.
+    let left = link.sh("pgrep -x tcpdump", b"").unwrap();
+    assert!(left.output.is_empty(), "{left:?}");
+    // What `tcpdump` says about a mistake is passed on.
+    let capture = Capture::start(link, "lo".into(), "port of".into(), Arc::default(), || {});
+    let end = Instant::now() + Duration::from_secs(20);
+    while capture.state() != State::Ended {
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(50));
+    }
+    let message = capture.message();
+    assert!(message.is_some_and(|text| !text.contains("has ended")));
 }
 
 #[test]
