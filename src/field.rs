@@ -2,10 +2,17 @@
 
 use eframe::egui;
 use egui::text::CCursorRange;
+use egui::text_edit::TextEditOutput;
 use egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Popup, Response, Ui, ViewportCommand};
+use std::sync::Arc;
 
 /// Shows a text field, and its menu after a click with the right button.
 pub fn show(ui: &mut Ui, edit: egui::TextEdit<'_>) -> Response {
+    show_all(ui, edit).response.response
+}
+
+/// The same, with all that is known about the text.
+pub fn show_all(ui: &mut Ui, edit: egui::TextEdit<'_>) -> TextEditOutput {
     let ctx = ui.ctx().clone();
     // A click in its own menu must not take the keyboard away from the field.
     let own = egui::Id::unique("menu of a text field");
@@ -16,12 +23,12 @@ pub fn show(ui: &mut Ui, edit: egui::TextEdit<'_>) -> Response {
     if is_open {
         ctx.options_mut(|o| o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never);
     }
-    let output = edit.show(ui);
+    let mut output = edit.show(ui);
     ctx.options_mut(|o| o.input_options.surrender_focus_on = before);
 
-    let response = output.response.response;
-    let galley = output.galley;
-    let mut state = output.state;
+    let response = output.response.response.clone();
+    let galley = Arc::clone(&output.galley);
+    let state = &mut output.state;
 
     // Any button that is pressed clears the selection, but the menu is for what is selected.
     let kept = response.id.with("selection");
@@ -87,5 +94,5 @@ pub fn show(ui: &mut Ui, edit: egui::TextEdit<'_>) -> Response {
     if keep && !response.has_focus() {
         response.request_focus();
     }
-    response
+    output
 }

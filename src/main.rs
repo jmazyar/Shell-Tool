@@ -15,6 +15,7 @@ mod settings;
 mod system_view;
 mod task;
 mod terminal;
+mod theme;
 mod update;
 
 use eframe::egui;

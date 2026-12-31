@@ -7,7 +7,7 @@ use crate::settings::{Closed, FileDialog, Keeper, Unlock};
 use crate::system_view::SystemView;
 use crate::terminal::{State, Terminal};
 use crate::update::Update;
-use crate::{about, chrome, field, update};
+use crate::{about, chrome, field, theme, update};
 use eframe::egui;
 use egui::{Color32, Context, Frame, Id, Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
 use shell_core::ask::{Answer, Asker, Question};
@@ -220,7 +220,7 @@ pub struct App {
     broadcast: bool,
     /// From the command line, instead of the one in the settings.
     theme: Option<Theme>,
-    shown_theme: Option<Theme>,
+    shown_theme: Theme,
     title: String,
     update: Update,
     leaving: bool,
@@ -228,20 +228,6 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &Context, path: Option<PathBuf>, theme: Option<Theme>) -> Self {
-        // Less round than egui's own, most of all for the menus.
-        ctx.all_styles_mut(|style| {
-            let visuals = &mut style.visuals;
-            visuals.menu_corner_radius = egui::CornerRadius::same(4);
-            for widget in [
-                &mut visuals.widgets.noninteractive,
-                &mut visuals.widgets.inactive,
-                &mut visuals.widgets.hovered,
-                &mut visuals.widgets.active,
-                &mut visuals.widgets.open,
-            ] {
-                widget.corner_radius = egui::CornerRadius::same(2);
-            }
-        });
         // These keys change the size of the text in terminals instead.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         let texture = |name: &str, file: &[u8]| {
@@ -255,6 +241,8 @@ impl App {
             )
         };
         let (keeper, settings) = Keeper::new(path);
+        let shown = theme.unwrap_or(settings.theme);
+        theme::set(ctx, shown);
         let hosts: Hosts = Arc::default();
         lock(&hosts).clone_from(&settings.hosts);
         let (sender, questions) = channel();
@@ -298,7 +286,7 @@ impl App {
             library: Library::default(),
             broadcast: false,
             theme,
-            shown_theme: None,
+            shown_theme: shown,
             title: String::new(),
             update: Update::default(),
             leaving: false,
@@ -664,23 +652,7 @@ impl App {
                 }
             });
             ui.menu_button("View", |ui| {
-                for (theme, text) in [
-                    (Theme::System, "Theme of the system"),
-                    (Theme::Light, "Light theme"),
-                    (Theme::Dark, "Dark theme"),
-                ] {
-                    if ui
-                        .radio(self.theme.unwrap_or(self.settings.theme) == theme, text)
-                        .clicked()
-                    {
-                        self.settings.theme = theme;
-                        self.theme = None;
-                    }
-                }
-                ui.checkbox(
-                    &mut self.settings.light_terminal,
-                    "Light terminals in the light theme",
-                );
+                ui.menu_button("Style", |ui| self.style_menu(ui));
                 ui.separator();
                 if item(ui, true, "Larger text", Some(&LARGER)) {
                     self.change_font(1.0);
@@ -732,6 +704,21 @@ impl App {
             });
             chrome::bar(ui, &self.title);
         });
+    }
+
+    fn style_menu(&mut self, ui: &mut Ui) {
+        let shown = self.theme.unwrap_or(self.settings.theme);
+        for (theme, name, hint) in theme::STYLES {
+            if ui.radio(shown == theme, name).on_hover_text(hint).clicked() {
+                self.settings.theme = theme;
+                self.theme = None;
+            }
+        }
+        ui.separator();
+        ui.checkbox(
+            &mut self.settings.light_terminal,
+            "Light terminals in light styles",
+        );
     }
 
     fn shells(&mut self, ui: &mut Ui) {
@@ -1271,13 +1258,9 @@ impl App {
         }
         LIMIT.store(self.settings.speed_limit, Ordering::Relaxed);
         let theme = self.theme.unwrap_or(self.settings.theme);
-        if self.shown_theme != Some(theme) {
-            self.shown_theme = Some(theme);
-            ctx.set_theme(match theme {
-                Theme::System => egui::ThemePreference::System,
-                Theme::Light => egui::ThemePreference::Light,
-                Theme::Dark => egui::ThemePreference::Dark,
-            });
+        if self.shown_theme != theme {
+            self.shown_theme = theme;
+            theme::set(ctx, theme);
         }
     }
 

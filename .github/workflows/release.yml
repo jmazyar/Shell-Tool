@@ -106,7 +106,7 @@ jobs:
           sudo .github/scripts/test-servers.sh .github/scripts/pictures.sh target/debug/shell-tool pictures
           sudo chown -R "$(id -un)" pictures
           # Without a picture, the app did not start or ended by itself.
-          for name in terminal both files editor about system linux welcome compose connection password narrow; do
+          for name in terminal both files editor menu style warm about system linux welcome compose connection password narrow; do
             [[ -s "pictures/$name.png" ]] || { echo "::error::There is no picture of $name."; missing=1; }
           done
           exit "${missing:-0}"

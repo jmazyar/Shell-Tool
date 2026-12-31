@@ -4,6 +4,7 @@ use eframe::egui::Color32;
 use shell_core::screen::alacritty_terminal::term::color::Colors;
 use shell_core::screen::alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
+#[derive(Clone)]
 pub struct Scheme {
     pub background: Color32,
     pub foreground: Color32,

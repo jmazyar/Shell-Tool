@@ -72,7 +72,7 @@ picture() {
   local name=$1 steps=$2; shift 2
   if (( ${#names[@]} )) && [[ ! " ${names[*]} " == *" $name "* ]]; then return; fi
   while (( $(jobs -rp | wc -l) >= 2 )); do wait -n; done
-  cp "$work/settings.json" "$work/$name.json"
+  sed "s/{\"font-size\"/{\"theme\": \"${THEME:-system}\", \"font-size\"/" "$work/settings.json" > "$work/$name.json"
   display=$((display + 1))
   NAME=$name STEPS=$steps HOME="$work/me" xvfb-run -n $display -s '-screen 0 1240x780x24' bash -c '
     "$app" "$@" --settings "$work/$NAME.json" >"$out/$NAME.log" 2>&1 & pid=$!
@@ -111,6 +111,9 @@ picture terminal "$(type 'cd shop'),$(type 'ls -la --color'),$(type 'cat compose
 picture both "wait 1,key ctrl+shift+e,wait 2,key ctrl+shift+p,wait 1,$(at 60 417),wait 1" --light shop
 picture files "$files,$(at 800 147),key F5,wait 2,$(right 800 126),wait 1" --dark shop
 picture editor "$compose,$(at 500 280),key End Return,type --delay 60 'env',wait 1" --dark shop
+picture menu "$compose,$(twice 500 280),wait 1,$(right 500 280),wait 1" --dark shop
+THEME=blue-dark picture style "$(type 'cd shop'),$(type 'ls -la --color')" shop
+THEME=warm-light picture warm "$files" shop
 picture about 'key F1' --light
 picture system "wait 1,key ctrl+shift+e,key ctrl+shift+e,key ctrl+shift+e,wait 12" --dark shop
 picture linux "$(at 590 498),wait 1" --light

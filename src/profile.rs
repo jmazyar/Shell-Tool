@@ -234,6 +234,17 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    BlueDark,
+    BlueLight,
+    GreenDark,
+    WarmLight,
+    HighContrast,
+}
+
+/// A style from a newer version must not make the whole file unreadable.
+fn known_theme<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Theme, D::Error> {
+    let name = String::deserialize(from)?;
+    Ok(serde_json::from_value(name.into()).unwrap_or_default())
 }
 
 /// A command that the user wrote.
@@ -248,8 +259,9 @@ pub struct Snippet {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
+    #[serde(deserialize_with = "known_theme")]
     pub theme: Theme,
-    /// Light terminals in the light theme.
+    /// Light terminals in light styles.
     pub light_terminal: bool,
     pub font_size: f32,
     /// Lines that can be scrolled back.
@@ -291,6 +303,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_style() {
+        let theme = |text: &str| serde_json::from_str::<Settings>(text).unwrap().theme;
+        assert_eq!(theme(r#"{"theme": "blue-dark"}"#), Theme::BlueDark);
+        assert_eq!(theme(r#"{"theme": "from the future"}"#), Theme::System);
+        assert_eq!(theme("{}"), Theme::System);
+        let settings = Settings {
+            theme: Theme::HighContrast,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(theme(&text), Theme::HighContrast);
+    }
 
     #[test]
     fn reads_addresses() {

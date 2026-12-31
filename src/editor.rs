@@ -595,15 +595,15 @@ impl Editor {
                 let gutter = digits * size * 0.62 + 14.0;
                 let (numbers, _) =
                     ui.allocate_exact_size(egui::vec2(gutter, 1.0), egui::Sense::hover());
-                let output = egui::TextEdit::multiline(&mut self.text)
+                let edit = egui::TextEdit::multiline(&mut self.text)
                     .id(id)
                     .frame(egui::Frame::NONE)
                     .margin(egui::Margin::symmetric(6, 4))
                     .desired_width(ui.available_width())
                     .min_size(ui.available_size())
                     .lock_focus(true)
-                    .layouter(&mut layouter)
-                    .show(ui);
+                    .layouter(&mut layouter);
+                let output = field::show_all(ui, edit);
                 // The numbers of the lines that can be seen.
                 let clip = ui.clip_rect();
                 let small = FontId::monospace(size * 0.85);
@@ -642,6 +642,10 @@ impl Editor {
                 .nth(index)
                 .map_or(text.len(), |(at, _)| at)
         };
+        if response.secondary_clicked() {
+            // The menu would be behind the suggestions.
+            self.popup = false;
+        }
         if let Some(range) = output.state.cursor.char_range() {
             self.cursor = to_byte(&self.text, range.primary.index.into());
         }

@@ -1,7 +1,8 @@
 //! Draws a terminal, and turns keys and the mouse into what programs expect.
 
-use crate::colors::{DARK, LIGHT, Scheme, rgb};
+use crate::colors::{Scheme, rgb};
 use crate::field;
+use crate::theme;
 use eframe::egui;
 use egui::{
     Color32, Event, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, vec2,
@@ -161,11 +162,7 @@ impl Terminal {
         if self.find.is_some() {
             egui::Panel::top(ui.unique_id().with("find")).show(ui, |ui| self.find_bar(ui));
         }
-        let scheme = if settings.light_terminal && !ui.visuals().dark_mode {
-            &LIGHT
-        } else {
-            &DARK
-        };
+        let scheme = &theme::terminal(ui.visuals(), settings.light_terminal);
         let font = FontId::monospace(settings.font_size);
         let pixel = 1.0 / ui.ctx().pixels_per_point();
         let (width, height) = ui

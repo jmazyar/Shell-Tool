@@ -41,6 +41,7 @@
 - [Docker, Kubernetes, and Terraform](#docker-kubernetes-and-terraform)
 - [The editor](#the-editor)
 - [Settings and passwords](#settings-and-passwords)
+- [Color styles](#color-styles)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Good to know](#good-to-know)
 
@@ -55,7 +56,7 @@
 - **No traces.** Nothing is written to the computer until you save something. Local shells keep no history.
 - **Portable.** No installer. If you want, the settings are kept in one file next to the app, encrypted with a master password.
 - **Updates only when you ask.** **Help → About and updates** checks for a newer build and installs it with one click.
-- Light and dark themes that follow your system, or a fixed choice.
+- **Seven color styles,** or light and dark as your system is.
 
 ## Download
 
@@ -103,7 +104,7 @@ Choose **New connection**, or type an address such as `me@server.example.com` in
 - **Other programs** can be a local connection, too, such as a shell in a container or a Kubernetes pod. **Choose** in the form has examples.
 - The servers in your `~/.ssh/config` can be taken over from the **File** menu.
 
-You can also start the app with addresses, or with `local` for a shell: `shell-tool me@server local`. To always start in one theme, use `--light` or `--dark`.
+You can also start the app with addresses, or with `local` for a shell: `shell-tool me@server local`. To always start in the light or dark style, use `--light` or `--dark`.
 
 ## Working in the terminal
 
@@ -183,6 +184,7 @@ Double-click a file to edit it where it is. No copy is written to this computer.
 - **Suggestions** for Docker Compose, Kubernetes, Terraform, Dockerfiles, Ansible, nginx, systemd, and more appear while you type.
 - **Checks** mark mistakes such as misspelled keys, services and volumes that are missing, and brackets that are not closed.
 - **Insert** adds ready parts, such as a health check or resource limits. **Commands** has what goes with the file, such as `docker compose up -d`.
+- The menu of the right mouse button cuts, copies, pastes, and selects all.
 - If someone else changed the file in the meantime, the app asks before it overwrites it.
 
 ## Settings and passwords
@@ -195,6 +197,10 @@ At first, the app writes nothing. When you save a connection, or choose **File �
 - To use another file, start the app with `--settings` and its path.
 
 The encryption is XChaCha20-Poly1305, with a key that Argon2id makes from the master password.
+
+## Color styles
+
+**View → Style** has Dark, Light, Blue dark, Blue light, Green dark, Warm light, and High contrast. **System** changes between light and dark together with your system. Terminals are dark in light styles, too, unless you choose **Light terminals in light styles** there.
 
 ## Keyboard shortcuts
 
