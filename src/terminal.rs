@@ -86,7 +86,7 @@ impl Terminal {
         *lock(&self.state) = State::Connecting;
         let size = lock(&self.screen).size();
         let title = self.link.profile.title();
-        if !self.link.is_local() || self.link.profile.kind != shell_core::profile::Kind::Local {
+        if self.link.profile.kind != shell_core::profile::Kind::Local {
             lock(&self.screen).note(&format!("Connecting to {title}…"), 90);
         }
         // Weak, because closing the tab must end the session.

@@ -20,7 +20,7 @@ enum Job {
     Change(Work, String),
 }
 
-type Listed = Result<(String, Vec<Entry>), (String, bool)>;
+type Listed = Result<(String, Vec<Entry>), String>;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Column {
@@ -66,7 +66,8 @@ pub struct Pane {
     waiting: usize,
     pub folder: String,
     path: String,
-    pub entries: Vec<Entry>,
+    /// Shared, so that they can be drawn while something changes.
+    pub entries: Arc<Vec<Entry>>,
     pub selected: BTreeSet<String>,
     /// Names that are shown in another color.
     pub marked: BTreeSet<String>,
@@ -103,7 +104,7 @@ impl Pane {
             waiting: 0,
             folder: String::new(),
             path: folder.clone(),
-            entries: Vec::new(),
+            entries: Arc::default(),
             selected: BTreeSet::new(),
             marked: BTreeSet::new(),
             compares: false,
@@ -162,46 +163,35 @@ impl Pane {
                         }
                     }
                     self.path.clone_from(&self.folder);
-                    self.entries = entries;
+                    self.entries = Arc::new(entries);
                     self.sort();
                     let names: BTreeSet<_> = self.entries.iter().map(|e| &e.name).collect();
                     self.selected.retain(|name| names.contains(name));
                     self.error = None;
                     if let Some(name) = &self.anchor {
-                        let row = self.shown(true).position(|entry| entry.name == *name);
-                        self.scroll_to = row;
+                        let mut rows = shown(&self.entries, &self.filter, true);
+                        self.scroll_to = rows.position(|entry| entry.name == *name);
                     }
                 }
-                Err((error, _)) => self.error = Some(error),
+                Err(error) => self.error = Some(error),
             }
         }
     }
 
     fn sort(&mut self) {
-        sort(&mut self.entries);
+        let entries = Arc::make_mut(&mut self.entries);
+        sort(entries);
         match self.order.0 {
             Column::Name => {}
-            Column::Size => self
-                .entries
-                .sort_by_key(|entry| (!entry.folder, entry.size)),
-            Column::Time => self
-                .entries
-                .sort_by_key(|entry| (!entry.folder, entry.modified)),
+            Column::Size => entries.sort_by_key(|entry| (!entry.folder, entry.size)),
+            Column::Time => entries.sort_by_key(|entry| (!entry.folder, entry.modified)),
         }
         if self.order.1 {
             // Folders stay first.
-            let folders = self.entries.partition_point(|entry| entry.folder);
-            self.entries[..folders].reverse();
-            self.entries[folders..].reverse();
+            let folders = entries.partition_point(|entry| entry.folder);
+            entries[..folders].reverse();
+            entries[folders..].reverse();
         }
-    }
-
-    fn shown(&self, hidden: bool) -> impl Iterator<Item = &Entry> {
-        let filter = self.filter.to_lowercase();
-        self.entries.iter().filter(move |entry| {
-            (hidden || !entry.name.starts_with('.'))
-                && (filter.is_empty() || entry.name.to_lowercase().contains(&filter))
-        })
     }
 
     pub fn chosen(&self) -> Vec<Entry> {
@@ -252,7 +242,8 @@ impl Pane {
                 }
             });
         }
-        let rows: Vec<Entry> = self.shown(hidden).cloned().collect();
+        let entries = Arc::clone(&self.entries);
+        let rows: Vec<_> = shown(&entries, &self.filter, hidden).collect();
         let status = 24.0;
         let table = ui.available_rect_before_wrap();
         let table = table.with_max_y((table.max.y - status).max(table.min.y));
@@ -299,10 +290,14 @@ impl Pane {
 
     /// The line below the files. The buttons are for those who do not know the
     /// keys, and do not try the right mouse button.
-    fn status(&mut self, ui: &mut Ui, rows: &[Entry], terminal: bool) -> Option<Action> {
+    fn status(&mut self, ui: &mut Ui, rows: &[&Entry], terminal: bool) -> Option<Action> {
         let mut action = None;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let chosen = self.chosen();
+            let entries = Arc::clone(&self.entries);
+            let chosen: Vec<_> = entries
+                .iter()
+                .filter(|entry| self.selected.contains(&entry.name))
+                .collect();
             ui.menu_button("Actions", |ui| match chosen.first() {
                 Some(entry) => self.entry_menu(ui, entry, terminal, &mut action),
                 None => self.folder_menu(ui, terminal, &mut action),
@@ -336,7 +331,13 @@ impl Pane {
         action
     }
 
-    fn table(&mut self, ui: &mut Ui, rows: &[Entry], left: bool, terminal: bool) -> Option<Action> {
+    fn table(
+        &mut self,
+        ui: &mut Ui,
+        rows: &[&Entry],
+        left: bool,
+        terminal: bool,
+    ) -> Option<Action> {
         const HEIGHT: f32 = 21.0;
         let all = ui.available_width();
         let has_mode = rows.iter().any(|entry| entry.mode.is_some());
@@ -420,7 +421,7 @@ impl Pane {
         }
         area.show_rows(ui, HEIGHT, rows.len(), |ui, range| {
             for index in range {
-                let entry = &rows[index];
+                let entry = rows[index];
                 let (rect, response) = ui.allocate_exact_size(
                     vec2(ui.available_width(), HEIGHT),
                     Sense::click_and_drag(),
@@ -527,7 +528,7 @@ impl Pane {
         action
     }
 
-    fn click(&mut self, ui: &Ui, rows: &[Entry], index: usize) {
+    fn click(&mut self, ui: &Ui, rows: &[&Entry], index: usize) {
         let name = rows[index].name.clone();
         let modifiers = ui.input(|i| i.modifiers);
         if modifiers.shift {
@@ -635,7 +636,7 @@ impl Pane {
         }
     }
 
-    fn keys(&mut self, ui: &Ui, rows: &[Entry]) -> Option<Action> {
+    fn keys(&mut self, ui: &Ui, rows: &[&Entry]) -> Option<Action> {
         if ui.ctx().text_edit_focused() || egui::Popup::is_any_open(ui.ctx()) {
             return None;
         }
@@ -682,7 +683,7 @@ impl Pane {
         if pressed(Key::Enter)
             && let Some(current) = current
         {
-            return self.open(&rows[current].clone());
+            return self.open(rows[current]);
         }
         if pressed(Key::F2)
             && let Some(current) = current
@@ -799,6 +800,19 @@ impl Pane {
     }
 }
 
+/// What of a folder can be seen.
+fn shown<'a>(
+    entries: &'a [Entry],
+    filter: &str,
+    hidden: bool,
+) -> impl Iterator<Item = &'a Entry> + use<'a> {
+    let filter = filter.to_lowercase();
+    entries.iter().filter(move |entry| {
+        (hidden || !entry.name.starts_with('.'))
+            && (filter.is_empty() || entry.name.to_lowercase().contains(&filter))
+    })
+}
+
 fn work(link: &Link, files: &mut Option<Box<dyn Files>>, job: Job) -> Listed {
     let mut run = |job: &mut dyn FnMut(&mut dyn Files) -> io::Result<()>| -> io::Result<()> {
         if files.is_none() {
@@ -820,7 +834,7 @@ fn work(link: &Link, files: &mut Option<Box<dyn Files>>, job: Job) -> Listed {
         }
         result
     };
-    let failed = |error: io::Error| (error.to_string(), true);
+    let failed = |error: io::Error| error.to_string();
     let folder = match job {
         Job::Go(folder) => folder,
         Job::Change(work, folder) => {

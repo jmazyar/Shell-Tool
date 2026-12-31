@@ -1,7 +1,7 @@
 <h1 align="center"><img src="assets/app_icon.png" width="40" align="absmiddle" alt=""> Shell Tool</h1>
 
 <p align="center">
-  Connects to servers and devices with a terminal and a file manager, and helps with Linux, Docker, Kubernetes, and Terraform.<br>
+  Connects to servers and devices with a terminal and a file manager, and helps with Linux, Docker, Kubernetes, Terraform, and Ansible.<br>
   One file, no installer, and nothing left behind on the computer.
 </p>
 
@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img alt="A terminal on a server, with the saved connections beside it" src="docs/screenshots/terminal.png" width="900">
+  <img alt="A terminal on a server, with the saved connections beside it" src="assets/terminal.png" width="900">
 </p>
 
 > [!NOTE]
@@ -38,7 +38,7 @@
 - [Copying files](#copying-files)
 - [Seeing what a server does](#seeing-what-a-server-does)
 - [Linux commands](#linux-commands)
-- [Docker, Kubernetes, and Terraform](#docker-kubernetes-and-terraform)
+- [Docker, Kubernetes, Terraform, and Ansible](#docker-kubernetes-terraform-and-ansible)
 - [The editor](#the-editor)
 - [Settings and passwords](#settings-and-passwords)
 - [Color styles](#color-styles)
@@ -47,11 +47,11 @@
 
 ## Features
 
-- **Many kinds of connections** in tabs: SSH, SFTP, SCP, FTP, FTPS, Telnet, serial ports, and the shells of your own computer.
+- **Many kinds of connections** in tabs: SSH, SFTP, SCP, FTP, FTPS, Telnet, serial ports, and the shells of your own computer, with WSL.
 - **A file manager with two sides.** Drag files and folders between your computer and a server, also from other programs. Download a folder as one compressed file.
 - **The state of a server at a glance:** load, processes, services, logs, open ports, and containers. Nothing has to be installed on it.
-- **More than 300 commands** to search, explained in a few words. Fill in the blanks and run them.
-- **Forms** that write files for Docker Compose, Kubernetes, and Terraform, and put together commands such as `find`, `rsync`, and `chmod`.
+- **More than 400 commands** to search, explained in a few words. Fill in the blanks and run them.
+- **Forms** that write files for Docker Compose, Kubernetes, Terraform, and Ansible, and put together commands such as `find`, `rsync`, and `chmod`.
 - **An editor** for files on the server, with suggestions and checks for these files and others.
 - **No traces.** Nothing is written to the computer until you save something. Local shells keep no history.
 - **Portable.** No installer. If you want, the settings are kept in one file next to the app, encrypted with a master password.
@@ -101,6 +101,7 @@ Choose **New connection**, or type an address such as `me@server.example.com` in
 - **Trust:** the first time, the app shows the key of a server. If it changes later, the app warns you. The certificate of an FTPS server is shown in the same way.
 - **Go through** reaches a server by way of another one.
 - **Forwarded ports** make a port of the server reachable on this computer: `8080:localhost:80`. With `socks 1080`, programs can use the server as a proxy.
+- **Linux on Windows (WSL):** each Linux that is installed is in **File → Other shells**. Its tab has the files of that Linux on the right side, those of Windows on the left, and **System**, too.
 - **Other programs** can be a local connection, too, such as a shell in a container or a Kubernetes pod. **Choose** in the form has examples.
 - The servers in your `~/.ssh/config` can be taken over from the **File** menu.
 
@@ -117,7 +118,7 @@ You can also start the app with addresses, or with `local` for a shell: `shell-t
 ## Copying files
 
 <p align="center">
-  <img alt="The files of this computer and of a server side by side" src="docs/screenshots/files.png" width="900">
+  <img alt="The files of this computer and of a server side by side" src="assets/files.png" width="900">
 </p>
 
 The left side is this computer, and the right side is the server. Drag files from one side to the other, or select them and press **F5** to copy or **F6** to move. Files from the desktop and other programs can be dropped on either side. Folders are copied with everything in them.
@@ -134,10 +135,10 @@ A file is written completely under another name before it takes the place of the
 ## Seeing what a server does
 
 <p align="center">
-  <img alt="Processor, memory, network, and disks of a server" src="docs/screenshots/system.png" width="900">
+  <img alt="Processor, memory, network, and disks of a server" src="assets/system.png" width="900">
 </p>
 
-**System** shows what a Linux computer is doing, above its terminal. It works over SSH, SCP, and for this computer if it runs Linux.
+**System** shows what a Linux computer is doing, above its terminal. It works over SSH, SCP, in WSL, and for this computer if it runs Linux.
 
 | Page | Shows |
 | --- | --- |
@@ -152,16 +153,16 @@ These pages only read. Buttons such as **Restart** or **End** type a command in 
 
 ## Linux commands
 
-**Ctrl+Shift+P** opens the commands in the side panel. Search by name or by what you want to do, such as `disk`. The groups range from finding a problem and setting up a new server to Git, Docker, Kubernetes, and databases.
+**Ctrl+Shift+P** opens the commands in the side panel. Search by name or by what you want to do, such as `disk`. The groups range from finding a problem and setting up a new server to Git, Docker, Kubernetes, Ansible, databases, certificates, firewalls, backups, and the tools of cloud providers.
 
 Choose a command to fill in its blanks. Then run it, put it in the terminal without running it, or copy it. Commands that delete, stop, or overwrite something are marked, and are never run directly. You can add commands of your own.
 
 **Tools → Linux command** has forms for commands that are hard to remember: finding files, searching text, packing, copying with `rsync`, rights, and jobs at fixed times.
 
-## Docker, Kubernetes, and Terraform
+## Docker, Kubernetes, Terraform, and Ansible
 
 <p align="center">
-  <img alt="A form that writes a Docker Compose file" src="docs/screenshots/compose.png" width="900">
+  <img alt="A form that writes a Docker Compose file" src="assets/compose.png" width="900">
 </p>
 
 The forms in the **Tools** menu show the file while you fill them in, and point out problems. The result opens in the editor, from where you can save it on this computer or a server.
@@ -169,22 +170,25 @@ The forms in the **Tools** menu show the file while you fill them in, and point 
 - **Docker Compose:** put services together, such as nginx, Traefik, PostgreSQL, WordPress, or Grafana. What a service needs is added with it.
 - **Kubernetes:** Deployment, StatefulSet, DaemonSet, CronJob, and Job, with what belongs to them, such as services, domains, storage, and secrets.
 - **Terraform:** a server with a firewall on AWS, Azure, Google Cloud, or Hetzner Cloud, or containers with Docker.
-- **More files:** Dockerfiles, Ansible playbooks, nginx sites, systemd services and timers, scripts, cloud-init, and GitHub workflows.
+- **Ansible:** a playbook that installs packages, adds users, copies files, starts services, and opens ports.
+- **More files:** Dockerfiles, inventories for Ansible, nginx sites, systemd services and timers, scripts, cloud-init, and GitHub workflows.
 
 In Compose files, passwords are variables that you set outside of the file. A Kubernetes secret has its values in the file, so do not share that one. The files are a good start, but read them before you use them for something important.
 
 ## The editor
 
 <p align="center">
-  <img alt="A Docker Compose file on a server, with a suggestion for the next line" src="docs/screenshots/editor.png" width="900">
+  <img alt="A Docker Compose file on a server, with a suggestion for the next line" src="assets/editor.png" width="900">
 </p>
 
-Double-click a file to edit it where it is. No copy is written to this computer. Files can have up to 2 MB.
+Double-click a file to edit it where it is. No copy is written to this computer. Every text file can be edited, whatever its name ends with, up to 2 MB. Programs, pictures, and archives can't.
 
 - **Suggestions** for Docker Compose, Kubernetes, Terraform, Dockerfiles, Ansible, nginx, systemd, and more appear while you type.
 - **Checks** mark mistakes such as misspelled keys, services and volumes that are missing, and brackets that are not closed.
 - **Insert** adds ready parts, such as a health check or resource limits. **Commands** has what goes with the file, such as `docker compose up -d`.
 - The menu of the right mouse button cuts, copies, pastes, and selects all.
+- **Older files** in UTF-16 or Windows-1252 keep their encoding. **Save as UTF-8** at the bottom changes it.
+- **Files of root**, such as many in `/etc`: when you may not open or save one, choose **Open as root** or **Save as root**. This uses `sudo`, over SSH, in WSL, and on Linux. The password is kept only while the tab of the connection is open, and is not saved.
 - If someone else changed the file in the meantime, the app asks before it overwrites it.
 
 ## Settings and passwords
@@ -245,7 +249,7 @@ In the file manager:
 
 - **No traces** means that the app itself writes nothing outside of its settings file. The system may still keep its own records of the programs you run. Files that you copy to this computer stay there.
 - Servers keep their own history and logs of who signed in, as with any other program.
-- Local shells run without a history. Other programs that you start in them keep their own files as usual.
+- Local shells run without a history. In WSL this works with bash, but zsh and fish may still keep theirs. Other programs that you start in them keep their own files as usual.
 - FTP and Telnet send everything without encryption, the password too. Use SSH, SFTP, or FTPS where you can.
 - FTPS uses port 21. With port 990, the encryption starts at once, as some servers want it.
 - If an FTP server lets you sign in but shows no files, a firewall may block its other ports. The app says so when the server does.

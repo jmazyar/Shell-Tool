@@ -6,6 +6,7 @@ use shell_core::ask::{Answer, Asker, Question};
 use shell_core::files::{Entry, Files, Local, join, remove_all, sort, write_safely};
 use shell_core::link::{Hosts, Link};
 use shell_core::profile::{Kind, Profile};
+use shell_core::root;
 use shell_core::screen::Screen;
 use shell_core::session::{Input, Output, start};
 use shell_core::system;
@@ -643,4 +644,27 @@ fn shows_what_a_server_does() {
         assert!(!error.to_string().is_empty());
     }
     assert!(system::log_files(&link).is_ok());
+}
+
+#[test]
+fn edits_files_of_root() {
+    if servers().is_none() {
+        return;
+    }
+    let (asker, asked) = asker(&["wrong", "right-password"]);
+    let link = Link::new(profile(Kind::Ssh, 2222), None, asker, Hosts::default());
+    let path = "/etc/shelltool-test";
+    let text = "right-password\nä 'b' \"c\" $d\n".repeat(20_000);
+    assert!(write_safely(link.files().unwrap().as_mut(), path, 1, None, &mut &b"x"[..]).is_err());
+    let written = root::write(&link, path, text.as_bytes(), None).unwrap();
+    let (entry, bytes) = root::read(&link, path, 2_000_000).unwrap();
+    assert!(entry == written && bytes == text.as_bytes());
+    let changed = root::write(&link, path, b"short", Some(&entry)).unwrap();
+    assert_eq!(changed.size, 5);
+    let late = root::write(&link, path, b"", Some(&entry)).unwrap_err();
+    assert_eq!(late.kind(), io::ErrorKind::ResourceBusy);
+    // Only the wrong password is asked for again.
+    let asked = asked.lock().unwrap();
+    let count = asked.iter().filter(|label| label.contains("sudo")).count();
+    assert_eq!(count, 2, "{asked:?}");
 }

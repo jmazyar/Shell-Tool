@@ -93,12 +93,15 @@ impl Library {
         let mut groups = COMMANDS.iter().map(|command| command.group);
         let only = groups.find(|group| group.eq_ignore_ascii_case(search));
         let fits = |group: &str, text: &str, about: &str| {
-            let all = format!("{group} {text} {about}").to_lowercase();
             // The name of a group means that one, not what has the same words.
-            match only {
-                Some(only) => only == group,
-                None => words.iter().all(|word| all.contains(word)),
+            if let Some(only) = only {
+                return only == group;
             }
+            if words.is_empty() {
+                return true;
+            }
+            let all = format!("{group} {text} {about}").to_lowercase();
+            words.iter().all(|word| all.contains(word))
         };
         egui::ScrollArea::vertical()
             .auto_shrink(false)

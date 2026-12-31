@@ -10,12 +10,15 @@ chmod 755 "$work"
 pids=()
 clean() {
   kill "${pids[@]}" 2>/dev/null || true
-  rm -rf "$work"
+  rm -rf "$work" /etc/sudoers.d/shelltool /etc/shelltool-test
 }
 trap clean EXIT
 
 id shelltool >/dev/null 2>&1 || useradd -m -s /bin/bash shelltool
 echo 'shelltool:right-password' | chpasswd
+# With a password, unlike the user of the workflow.
+echo 'shelltool ALL=(ALL) ALL' > /etc/sudoers.d/shelltool
+chmod 440 /etc/sudoers.d/shelltool
 home=$(getent passwd shelltool | cut -d: -f6)
 
 # Keys: plain, with a passphrase, and RSA in the old format.

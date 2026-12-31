@@ -201,9 +201,19 @@ impl Connection {
 
     /// Runs a command. Returns what it printed.
     pub fn run(&self, command: &str) -> io::Result<Done> {
+        self.feed(command, b"")
+    }
+
+    /// Runs a command that reads `input`.
+    pub fn feed(&self, command: &str, input: &[u8]) -> io::Result<Done> {
         wait_for(async {
             let mut channel = self.channel().await?;
             channel.exec(true, command).await.map_err(error)?;
+            if !input.is_empty() {
+                // If it stops to read, its messages tell why.
+                let _ = channel.data_bytes(input.to_vec()).await;
+                let _ = channel.eof().await;
+            }
             let mut done = Done::default();
             while let Some(message) = channel.wait().await {
                 match message {

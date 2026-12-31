@@ -15,7 +15,7 @@ use shell_core::files::parent;
 use shell_core::link::{Hosts, Link, lock};
 use shell_core::profile::{Kind, Profile, Settings, Theme};
 use shell_core::transfer::LIMIT;
-use shell_core::{local, ssh_config, system};
+use shell_core::{local, ssh_config};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -82,7 +82,7 @@ impl Session {
     fn set_view(&mut self, view: View) {
         self.view = match view {
             _ if self.terminal.is_none() => View::Files,
-            View::System if !system::fits(&self.link) => View::Terminal,
+            View::System if !self.link.has_shell() => View::Terminal,
             view => view,
         };
         if self.view != View::Files
@@ -294,7 +294,7 @@ impl App {
     }
 
     /// Opens an address from the command line.
-    pub fn open_address(&mut self, ctx: &Context, address: &str) {
+    pub fn open_address(&mut self, address: &str) {
         let saved = self
             .settings
             .profiles
@@ -303,7 +303,7 @@ impl App {
         if address == "local" {
             self.open_shell(String::new());
         } else if let Some(profile) = saved.cloned().or_else(|| Profile::parse(address)) {
-            self.open(ctx, profile);
+            self.open(profile);
         } else {
             self.keeper.error = Some(format!("{address} is not an address."));
         }
@@ -318,7 +318,7 @@ impl App {
         self.open_link(self.link(profile, &mut Vec::new()));
     }
 
-    fn open(&mut self, _ctx: &Context, profile: Profile) {
+    fn open(&mut self, profile: Profile) {
         self.open_link(self.link(profile, &mut Vec::new()));
     }
 
@@ -734,7 +734,7 @@ impl App {
         let session = self.tabs.get(self.current).and_then(Tab::session);
         let session = session.filter(|session| session.terminal.is_some());
         let shown = session.map(|session| session.view);
-        let has_system = session.is_some_and(|session| system::fits(&session.link));
+        let has_system = session.is_some_and(|session| session.link.has_shell());
         ui.horizontal(|ui| {
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(layout, |ui| {
@@ -938,7 +938,7 @@ impl App {
             });
         if let Some(profile) = open {
             self.search.clear();
-            self.open(ui.ctx(), profile);
+            self.open(profile);
         }
     }
 
@@ -1107,7 +1107,10 @@ impl App {
                         .frame(Frame::NONE)
                         .default_size(most)
                         .size_range(140.0..=2000.0)
-                        .show(ui, |ui| system.show(ui, &session.link, connected));
+                        .show(ui, |ui| {
+                            fill(ui);
+                            system.show(ui, &session.link, connected)
+                        });
                     if let Some(text) = text.inner {
                         after.push(After::Command(id, text, false));
                     }
@@ -1128,7 +1131,10 @@ impl App {
                             .frame(Frame::NONE)
                             .default_size(half)
                             .size_range(120.0..=2000.0)
-                            .show(ui, show);
+                            .show(ui, |ui| {
+                                fill(ui);
+                                show(ui);
+                            });
                     } else {
                         show(ui);
                     }
@@ -1213,7 +1219,9 @@ impl App {
         let link = editor.link()?;
         let same = |tab: &&Tab| {
             tab.session().is_some_and(|session| {
-                let is_local = link.is_local() && session.link.profile.kind == Kind::Local;
+                let own = &session.link;
+                let is_local =
+                    link.is_local() && own.is_local() && own.profile.kind == Kind::Local;
                 session.has_terminal() && (is_local || Arc::ptr_eq(&session.link, link))
             })
         };
@@ -1362,7 +1370,7 @@ impl App {
                 let done = form.show(ctx, &self.settings.profiles, self.keeper.is_encrypted());
                 let stay = done.is_none();
                 if let Some(Some(done)) = done {
-                    self.connection_done(ctx, done);
+                    self.connection_done(done);
                 }
                 stay
             }
@@ -1439,7 +1447,7 @@ impl App {
         }
     }
 
-    fn connection_done(&mut self, ctx: &Context, done: Done) {
+    fn connection_done(&mut self, done: Done) {
         let mut profile = done.profile;
         if done.keep {
             if profile.id == 0 {
@@ -1454,7 +1462,7 @@ impl App {
             self.keep();
         }
         if done.connect {
-            self.open(ctx, profile);
+            self.open(profile);
         }
     }
 
@@ -1544,6 +1552,12 @@ const TOPICS: [(&str, &str); 12] = [
     ("Compose services", "Docker Compose"),
     ("Kubernetes pods", "Kubernetes"),
 ];
+
+/// Takes all the space of a panel. Its size is that of its contents, so with
+/// less than that it would get smaller each time it is shown.
+fn fill(ui: &mut Ui) {
+    ui.expand_to_include_rect(ui.max_rect());
+}
 
 /// A row in the middle. `width` is without the space between.
 fn center(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui)) {

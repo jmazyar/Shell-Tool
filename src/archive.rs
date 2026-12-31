@@ -48,21 +48,24 @@ pub fn pack(
     to: &mut dyn Write,
     going: Going<'_>,
 ) -> io::Result<()> {
-    if format == Format::TarGz && link.profile.kind.is_ssh() {
-        let connection = link.ssh()?;
-        let there = connection.run("command -v tar && command -v gzip");
+    if format == Format::TarGz && link.has_shell() && !link.is_local() {
+        let there = link.sh("command -v tar && command -v gzip", b"");
         if there.is_ok_and(|done| done.status == Some(0)) {
             // A `./` before the names, so that none is taken for an option.
             let names: Vec<_> = items
                 .iter()
                 .map(|item| quoted(&format!("./{}", item.name)))
                 .collect();
+            // With 1, a file changed while it was read, as logs do.
             let command = format!(
-                "cd {} && tar -cf - {} | gzip -c",
+                "cd {} && {{ tar -czf - {}; [ $? -le 1 ]; }}",
                 quoted(folder),
                 names.join(" ")
             );
-            return connection.stream(&command, &mut |data| {
+            if let Some(wsl) = link.wsl() {
+                return wsl.read(&command, to);
+            }
+            return link.ssh()?.stream(&command, &mut |data| {
                 if !going("") {
                     return Err(cancelled());
                 }
@@ -169,7 +172,7 @@ fn add(
 pub fn unpack(link: &Link, folder: &str, name: &str, going: Going<'_>) -> io::Result<()> {
     let lower = name.to_lowercase();
     let path = join(folder, name);
-    if link.profile.kind.is_ssh() {
+    if link.has_shell() && !link.is_local() {
         let file = quoted(&format!("./{name}"));
         let tool = match () {
             () if lower.ends_with(".zip") => format!("unzip -o {file}"),
@@ -177,7 +180,7 @@ pub fn unpack(link: &Link, folder: &str, name: &str, going: Going<'_>) -> io::Re
             () => format!("gzip -dc {file} | tar -xf -"),
         };
         let command = format!("cd {} && {tool} >/dev/null", quoted(folder));
-        return link.ssh()?.run(&command)?.worked().map(drop);
+        return link.sh(&command, b"")?.worked().map(drop);
     }
     if !link.is_local() {
         return Err(io::Error::other(

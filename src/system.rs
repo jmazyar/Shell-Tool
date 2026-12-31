@@ -2,9 +2,7 @@
 //! containers. Only reads, with what is there anyway, so that nothing has to
 //! be installed on a server.
 
-use crate::files::quoted;
 use crate::link::Link;
-use crate::profile::Kind;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 
@@ -50,28 +48,8 @@ const LOG_FILES: &str = "find /var/log -maxdepth 2 -type f -readable -size +0 ! 
 fn run(link: &Link, script: &str) -> io::Result<String> {
     // The same words everywhere, whatever the language of the user is.
     let script = format!("export LC_ALL=C\n{script}");
-    let output = if link.profile.kind.is_ssh() {
-        // The shell of the user may be another one.
-        let done = link
-            .ssh()?
-            .run(&format!("exec sh -c {}", quoted(&script)))?;
-        done.worked()?
-    } else {
-        let done = std::process::Command::new("sh")
-            .args(["-c", &script])
-            .output()?;
-        if !done.status.success() {
-            let text = String::from_utf8_lossy(&done.stderr);
-            return Err(io::Error::other(text.trim().to_owned()));
-        }
-        done.stdout
-    };
+    let output = link.sh(&script, b"")?.worked()?;
     Ok(String::from_utf8_lossy(&output).into_owned())
-}
-
-/// Whether there can be something to show.
-pub fn fits(link: &Link) -> bool {
-    link.profile.kind.is_ssh() || link.profile.kind == Kind::Local && cfg!(target_os = "linux")
 }
 
 fn parts(text: &str) -> HashMap<&str, Vec<&str>> {

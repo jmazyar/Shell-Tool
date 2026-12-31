@@ -7,7 +7,7 @@ use shell_core::files::{Entry, Local, name_of, parent};
 use shell_core::link::Link;
 use shell_core::profile::{Kind, Settings};
 use shell_core::transfer::{How, Request, Transfer, archive_name, is_same};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 pub struct FilesView {
@@ -76,14 +76,14 @@ impl FilesView {
         } else {
             (&self.right, &self.left)
         };
+        let others: HashMap<_, _> = other.entries.iter().map(|e| (&e.name, e)).collect();
         let differs = |entry: &&Entry| {
-            let there = other.entries.iter().find(|there| there.name == entry.name);
             // The older one is marked as well, so both ways count.
             let same = |there: &Entry| {
                 entry.folder == there.folder
                     && (entry.folder || is_same(entry, there, true) || is_same(there, entry, true))
             };
-            !there.is_some_and(same)
+            !others.get(&entry.name).is_some_and(|there| same(there))
         };
         own.entries
             .iter()
@@ -179,10 +179,11 @@ impl FilesView {
             }
             // From the desktop or another program.
             let dropped = ui.input(|i| i.raw.dropped_files.clone());
+            // Some systems do not tell where. Then it is for the other computer.
             let over = ui
                 .input(|i| i.pointer.latest_pos())
-                .is_none_or(|at| rect.contains(at));
-            if !dropped.is_empty() && over && !(wanted.is_some()) {
+                .map_or(!left, |at| rect.contains(at));
+            if !dropped.is_empty() && over {
                 self.upload(ui.ctx(), left, &dropped);
             }
             match action {

@@ -1,11 +1,13 @@
 //! Shells and other programs on this computer.
 
-use crate::files::Local;
+use crate::files::{Files, Local};
+use crate::scp::Scp;
 use crate::session::{Input, Inputs, Output, Sink};
+use crate::wsl::{self, Wsl};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{LazyLock, mpsc};
 use std::time::Duration;
 use std::{env, thread};
 
@@ -18,6 +20,16 @@ pub const DRIVER_FILES: [(&str, &str); 3] = [
 
 /// The shells that are installed, the usual one first.
 pub fn shells() -> Vec<String> {
+    // Menus ask for it each time they are drawn.
+    static FOUND: LazyLock<Vec<String>> = LazyLock::new(find_shells);
+    let mut shells = FOUND.clone();
+    if shells.iter().any(|shell| shell == "wsl.exe") {
+        shells.extend(wsl::installed().iter().map(|name| format!("wsl.exe -d {name}")));
+    }
+    shells
+}
+
+fn find_shells() -> Vec<String> {
     let mut shells = Vec::new();
     let mut add = |shell: String| {
         let name = |path: &str| file_name(path);
@@ -74,7 +86,7 @@ fn find(name: &str) -> Option<PathBuf> {
 }
 
 /// Such as `bash`, for `/usr/bin/bash` and `bash.exe`.
-fn file_name(program: &str) -> String {
+pub(crate) fn file_name(program: &str) -> String {
     let name = program.trim_matches('"').rsplit(['/', '\\']).next();
     let name = name.unwrap_or(program).to_lowercase();
     name.strip_suffix(".exe").unwrap_or(&name).to_owned()
@@ -123,6 +135,7 @@ fn private(parts: &[String]) -> Private {
     let alone = parts.len() == 1;
     match file_name(&parts[0]).as_str() {
         "bash" | "sh" | "ksh" | "dash" => private.variables.push(("HISTFILE", "")),
+        "wsl" => private.variables.push(("HISTFILE", "/dev/null")),
         "zsh" => private.line = Some(" unset HISTFILE; clear\r"),
         "fish" if alone => private.arguments = vec!["--private"],
         "pwsh" | "powershell" if alone => {
@@ -151,6 +164,17 @@ pub fn run(
         let shell = shells().into_iter().next();
         parts = split(&shell.ok_or_else(|| io::Error::other("No shell was found."))?);
     }
+    let wsl = Wsl::of(command);
+    if let Some(wsl) = &wsl
+        && !parts.iter().any(|part| part == "~" || part == "--cd")
+    {
+        // Otherwise it starts in a folder of Windows.
+        let start = match folder {
+            "" | "~" => vec!["~".to_owned()],
+            folder => vec!["--cd".to_owned(), Scp::wsl(wsl.clone()).full(folder)?],
+        };
+        drop(parts.splice(1..1, start));
+    }
     let (columns, rows) = size;
     let size = |columns: u16, rows: u16| PtySize {
         cols: columns.max(1),
@@ -172,6 +196,15 @@ pub fn run(
         }
         line = private.line;
     }
+    if wsl.is_some() {
+        // Only the variables with these names reach Linux.
+        let mut names = vec!["COLORTERM".to_owned()];
+        if keep_nothing {
+            names.extend(["HISTFILE".to_owned(), "LESSHISTFILE".to_owned()]);
+        }
+        names.extend(env::var("WSLENV"));
+        builder.env("WSLENV", names.join(":"));
+    }
     // Only for this app, not for what is started from its terminal.
     for (name, value) in DRIVER_FILES {
         if env::var(name).is_ok_and(|own| own == value) {
@@ -182,6 +215,7 @@ pub fn run(
     builder.env("COLORTERM", "truecolor");
     let home = Local::home();
     let folder = match folder {
+        _ if wsl.is_some() => home,
         "" | "~" => home,
         folder => match folder.strip_prefix("~/") {
             Some(rest) => home.join(rest),
@@ -280,6 +314,7 @@ mod tests {
         assert!(of("/bin/bash").variables.contains(&("HISTFILE", "")));
         assert_eq!(of("fish").arguments, ["--private"]);
         assert!(of("fish -c x").arguments.is_empty());
+        assert!(of("wsl").variables.contains(&("HISTFILE", "/dev/null")));
         assert!(!shells().is_empty());
     }
 }

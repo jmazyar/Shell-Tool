@@ -1,10 +1,11 @@
 //! Forms that put together commands, and files for Docker Compose, Kubernetes,
-//! Terraform, and more.
+//! Terraform, Ansible, and more.
 
 use crate::field;
 use crate::library::Filling;
 use eframe::egui;
 use egui::Ui;
+use shell_core::ansible::{self, Playbook};
 use shell_core::commands::RECIPES;
 use shell_core::compose::{PRESETS, Stack};
 use shell_core::kubernetes::{App, KINDS, SERVICES};
@@ -17,15 +18,17 @@ pub enum Kind {
     Compose,
     Kubernetes,
     Terraform,
+    Ansible,
     Other,
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Linux,
         Self::Compose,
         Self::Kubernetes,
         Self::Terraform,
+        Self::Ansible,
         Self::Other,
     ];
 
@@ -35,6 +38,7 @@ impl Kind {
             Self::Compose => "Docker Compose",
             Self::Kubernetes => "Kubernetes",
             Self::Terraform => "Terraform",
+            Self::Ansible => "Ansible",
             Self::Other => "More files",
         }
     }
@@ -53,6 +57,7 @@ pub struct Builder {
     stack: Stack,
     app: App,
     project: Project,
+    playbook: Playbook,
     filling: Filling,
 }
 
@@ -68,6 +73,7 @@ impl Builder {
             stack: Stack::default(),
             app: App::default(),
             project: Project::default(),
+            playbook: Playbook::default(),
             filling: Filling::new(first, RECIPES[first].text),
         }
     }
@@ -94,6 +100,7 @@ impl Builder {
                         Kind::Compose => self.compose(ui),
                         Kind::Kubernetes => self.kubernetes(ui),
                         Kind::Terraform => self.terraform(ui),
+                        Kind::Ansible => self.ansible(ui),
                         Kind::Other => self.other(ui),
                     });
             });
@@ -104,6 +111,11 @@ impl Builder {
             Kind::Compose => ("compose.yaml", self.stack.write(), self.stack.problems()),
             Kind::Kubernetes => ("app.yaml", self.app.write(), self.app.problems()),
             Kind::Terraform => ("main.tf", self.project.write(), self.project.problems()),
+            Kind::Ansible => (
+                "playbook.yml",
+                self.playbook.write(),
+                self.playbook.problems(),
+            ),
             Kind::Other => {
                 let file = RECIPES[self.filling.index].file.unwrap_or("file");
                 (
@@ -451,6 +463,53 @@ impl Builder {
         });
         ui.add_space(6.0);
         ui.weak("The state can have passwords in it. Do not put it in Git.");
+    }
+
+    fn ansible(&mut self, ui: &mut Ui) {
+        let playbook = &mut self.playbook;
+        grid(ui, "ansible", |ui| {
+            line(ui, "Name", &mut playbook.name, "Set up the servers");
+            line(ui, "Hosts", &mut playbook.hosts, "all, or a group");
+            check(ui, &mut playbook.root, "As root");
+            check(ui, &mut playbook.update, "Bring all packages up to date");
+            lines(ui, "Packages", &mut playbook.packages, "one in each line");
+            choice(
+                ui,
+                "With them",
+                &mut playbook.packages_state,
+                ansible::STATES,
+            );
+            lines(ui, "Users", &mut playbook.users, "name=public key for SSH");
+            lines(ui, "Folders", &mut playbook.folders, "/opt/app");
+            lines(
+                ui,
+                "Repositories",
+                &mut playbook.repositories,
+                "https://example.com/app.git=/opt/app",
+            );
+            lines(
+                ui,
+                "Files",
+                &mut playbook.files,
+                "files/app.conf=/etc/app.conf",
+            );
+            lines(ui, "Commands", &mut playbook.commands, "one in each line");
+            lines(ui, "Services", &mut playbook.services, "one in each line");
+            line(ui, "Open ports", &mut playbook.ports, "80, 443, 53/udp");
+        });
+        ui.add_space(6.0);
+        ui.weak(
+            "Files that end with .j2 are templates. When a file changes, the services are \
+             restarted. Commands run each time. Repositories need the \
+             package git. Open ports turn on the firewall of Debian and \
+             Ubuntu, and SSH stays open.",
+        );
+        ui.add_space(4.0);
+        ui.weak(
+            "The addresses of the servers are in an inventory. There is one in \"More files\". \
+             Users with a key and ports need the full package \"ansible\", not only \
+             \"ansible-core\".",
+        );
     }
 
     fn other(&mut self, ui: &mut Ui) {

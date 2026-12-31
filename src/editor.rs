@@ -9,8 +9,10 @@ use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::{Color32, FontId, Key, Modifiers, TextFormat, Ui};
 use shell_core::assist::{self, FileKind, Problem};
 use shell_core::commands::RECIPES;
+use shell_core::encoding::Encoding;
 use shell_core::files::{Entry, join, name_of, write_safely};
 use shell_core::link::Link;
+use shell_core::root;
 use shell_core::transfer::read_file;
 use std::io;
 use std::sync::Arc;
@@ -32,6 +34,14 @@ struct SaveAs {
     /// The user wants to replace what is there.
     replace: bool,
     error: Option<String>,
+    /// Finds out what is at a path of a computer already.
+    look: Option<(Arc<Link>, String, Task<Option<Entry>>)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tried {
+    Open,
+    Save,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,13 +58,21 @@ pub struct Editor {
     text: String,
     saved: String,
     windows_breaks: bool,
-    mark: bool,
+    encoding: Encoding,
+    /// That of the file, which can be another one until it is saved.
+    saved_encoding: Encoding,
     pub kind: FileKind,
     problems: Vec<Problem>,
     checked: Option<(FileKind, String)>,
+    /// The colors of the text, and what they depend on.
+    colored: Option<((FileKind, u32, bool, Color32), LayoutJob)>,
     loading: Option<Task<(Entry, Vec<u8>)>>,
-    saving: Option<(Task<Entry>, String)>,
+    saving: Option<(Task<Entry>, String, Encoding)>,
     error: Option<String>,
+    /// What the user had no right for.
+    denied: Option<Tried>,
+    /// Read and write with `sudo`.
+    root: bool,
     save_as: Option<SaveAs>,
     /// The file was changed by someone else.
     conflict: bool,
@@ -88,13 +106,17 @@ impl Editor {
             text: String::new(),
             saved: String::new(),
             windows_breaks: false,
-            mark: false,
+            encoding: Encoding::Utf8,
+            saved_encoding: Encoding::Utf8,
             kind: FileKind::Text,
             problems: Vec::new(),
             checked: None,
+            colored: None,
             loading: None,
             saving: None,
             error: None,
+            denied: None,
+            root: false,
             save_as: None,
             conflict: false,
             side: Side::Insert,
@@ -135,8 +157,17 @@ impl Editor {
             return;
         };
         self.error = None;
+        self.denied = None;
         self.conflict = false;
-        match Task::start(move |_| read_file(link.files()?.as_mut(), &path, MOST)) {
+        let as_root = self.root;
+        let task = Task::start(move |_| {
+            if as_root {
+                root::read(&link, &path, MOST)
+            } else {
+                read_file(link.files()?.as_mut(), &path, MOST)
+            }
+        });
+        match task {
             Ok(task) => self.loading = Some(task),
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -148,7 +179,7 @@ impl Editor {
     }
 
     pub fn unsaved(&self) -> bool {
-        self.text != self.saved
+        self.text != self.saved || self.encoding != self.saved_encoding
     }
 
     pub fn is(&self, link: &Arc<Link>, path: &str) -> bool {
@@ -165,44 +196,56 @@ impl Editor {
         };
         self.loading = None;
         let read = result.and_then(|(entry, bytes)| {
-            let text = String::from_utf8(bytes)
-                .ok()
-                .filter(|text| !text.contains('\0'));
-            let text = text.ok_or_else(|| {
-                io::Error::other("This is not a text file in UTF-8, so it can't be edited here.")
+            let read = Encoding::read(&bytes).ok_or_else(|| {
+                io::Error::other(
+                    "This is not a text, but something like a program, a picture, or an archive. \
+                     It can't be edited here.",
+                )
             })?;
-            Ok((entry, text))
+            Ok((entry, read))
         });
         match read {
-            Ok((entry, text)) => {
-                self.mark = text.starts_with('\u{feff}');
-                let text = text.trim_start_matches('\u{feff}');
+            Ok((entry, (text, encoding))) => {
+                self.encoding = encoding;
+                self.saved_encoding = encoding;
                 // Only when all of them are like this, they can be written again.
                 let breaks = text.matches('\n').count();
                 self.windows_breaks = breaks > 0 && text.matches("\r\n").count() == breaks;
                 self.text = if self.windows_breaks {
                     text.replace("\r\n", "\n")
                 } else {
-                    text.to_owned()
+                    text
                 };
                 self.saved.clone_from(&self.text);
                 self.kind = FileKind::of(&self.path, &self.text);
                 self.entry = Some(entry);
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.fail(&error, Tried::Open),
         }
     }
 
-    fn bytes(&self) -> Vec<u8> {
-        let mut text = if self.windows_breaks {
+    fn fail(&mut self, error: &io::Error, tried: Tried) {
+        let text = error.to_string();
+        let denied = error.kind() == io::ErrorKind::PermissionDenied
+            || text.to_lowercase().contains("permission denied");
+        let has_sudo = self.link.as_ref().is_some_and(|link| link.has_shell());
+        self.denied = (denied && !self.root && has_sudo).then_some(tried);
+        self.error = Some(text);
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        let text = if self.windows_breaks {
             self.text.replace('\n', "\r\n")
         } else {
             self.text.clone()
         };
-        if self.mark {
-            text.insert(0, '\u{feff}');
-        }
-        text.into_bytes()
+        self.encoding.write(&text).map_err(|letter| {
+            format!(
+                "A file in {} can't have the letter {letter}. Choose \"Save as UTF-8\" at the \
+                 bottom, or remove it.",
+                self.encoding.title()
+            )
+        })
     }
 
     pub fn save(&mut self, over: bool) {
@@ -217,9 +260,21 @@ impl Editor {
             return;
         };
         self.error = None;
+        self.denied = None;
         self.conflict = false;
-        let (path, bytes, before) = (self.path.clone(), self.bytes(), self.entry.clone());
+        let bytes = match self.bytes() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.error = Some(error);
+                return;
+            }
+        };
+        let (path, before) = (self.path.clone(), self.entry.clone());
+        let as_root = self.root;
         let task = Task::start(move |_| {
+            if as_root {
+                return root::write(&link, &path, &bytes, before.as_ref().filter(|_| !over));
+            }
             let mut files = link.files()?;
             // Such as a link in `/etc`: the file that it leads to is changed.
             let mut mode = None;
@@ -234,24 +289,25 @@ impl Editor {
             files.look(&path)
         });
         match task {
-            Ok(task) => self.saving = Some((task, self.text.clone())),
+            Ok(task) => self.saving = Some((task, self.text.clone(), self.encoding)),
             Err(error) => self.error = Some(error.to_string()),
         }
     }
 
     fn take_saved(&mut self) -> bool {
-        let Some(result) = self.saving.as_ref().and_then(|(task, _)| task.take()) else {
+        let Some(result) = self.saving.as_ref().and_then(|(task, ..)| task.take()) else {
             return false;
         };
-        let (_, text) = self.saving.take().expect("it was there");
+        let (_, text, encoding) = self.saving.take().expect("it was there");
         match result {
             Ok(entry) => {
                 self.entry = Some(entry);
                 self.saved = text;
+                self.saved_encoding = encoding;
                 return true;
             }
             Err(error) if error.kind() == io::ErrorKind::ResourceBusy => self.conflict = true,
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.fail(&error, Tried::Save),
         }
         false
     }
@@ -265,6 +321,8 @@ impl Editor {
         terminal: bool,
     ) -> Wanted {
         self.take_loaded();
+        // The text may be another one now.
+        self.cursor = self.text.floor_char_boundary(self.cursor);
         let mut wanted = Wanted {
             saved: self.take_saved(),
             ..Wanted::default()
@@ -305,7 +363,7 @@ impl Editor {
         }
         if self.loading.is_some() {
             ui.centered_and_justified(|ui| ui.spinner());
-        } else if self.entry.is_some() || self.link.is_none() {
+        } else if self.entry.is_some() || self.link.is_none() || self.unsaved() {
             self.edit(ui, size, keys);
         }
         self.dialogs(ui.ctx(), places);
@@ -353,10 +411,36 @@ impl Editor {
                 Some(_) => self.path.clone(),
                 None => "Not saved yet".to_owned(),
             };
+            let place = if self.root {
+                format!("As root: {place}")
+            } else {
+                place
+            };
             ui.add(egui::Label::new(egui::RichText::new(place).weak()).truncate());
         });
+        let mut as_root = None;
         if let Some(error) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, error);
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                if let Some(tried) = self.denied {
+                    let text = match tried {
+                        Tried::Open => "Open as root",
+                        Tried::Save => "Save as root",
+                    };
+                    as_root = ui
+                        .button(text)
+                        .on_hover_text("With sudo, for this file until its tab is closed")
+                        .clicked()
+                        .then_some(tried);
+                }
+            });
+        }
+        if let Some(tried) = as_root {
+            self.root = true;
+            match tried {
+                Tried::Open => self.load(),
+                Tried::Save => self.save(false),
+            }
         }
     }
 
@@ -396,6 +480,17 @@ impl Editor {
             }
             if self.kind != FileKind::Text {
                 ui.weak("Ctrl+Space suggests what fits here");
+            }
+            if self.encoding != Encoding::Utf8 {
+                ui.weak(self.encoding.title());
+                if ui
+                    .small_button("Save as UTF-8")
+                    .on_hover_text("Most programs expect it today, but some old ones do not")
+                    .clicked()
+                {
+                    self.encoding = Encoding::Utf8;
+                    self.save(false);
+                }
             }
         });
     }
@@ -520,6 +615,7 @@ impl Editor {
         }
         if all {
             self.text = self.text.replace(find.as_str(), replace);
+            self.cursor = self.text.floor_char_boundary(self.cursor);
         }
         if close {
             self.find = None;
@@ -577,11 +673,24 @@ impl Editor {
         let dark = ui.visuals().dark_mode;
         let kind = self.kind;
         let text_color = ui.visuals().text_color();
+        let colored = &mut self.colored;
         let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _wrap: f32| {
-            let job = highlight(buffer.as_str(), kind, &font, dark, text_color);
+            let text = buffer.as_str();
+            let now = (kind, size.to_bits(), dark, text_color);
+            let known = colored
+                .as_ref()
+                .filter(|(before, job)| *before == now && job.text == text);
+            let job = match known {
+                Some((_, job)) => job.clone(),
+                None => {
+                    let job = highlight(text, kind, &font, dark, text_color);
+                    *colored = Some((now, job.clone()));
+                    job
+                }
+            };
             ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
-        let before = self.text.clone();
+        let length = self.text.len();
         let problems: Vec<_> = self
             .problems
             .iter()
@@ -649,7 +758,7 @@ impl Editor {
         if let Some(range) = output.state.cursor.char_range() {
             self.cursor = to_byte(&self.text, range.primary.index.into());
         }
-        let typed = self.text.len() == before.len() + 1 && response.changed();
+        let typed = self.text.len() == length + 1 && response.changed();
         if typed {
             let c = self.text[..self.cursor].chars().next_back();
             if c == Some('\n') && kind != FileKind::Text {
@@ -810,6 +919,23 @@ impl Editor {
         let Some(mut save_as) = self.save_as.take() else {
             return;
         };
+        if let Some((link, path, task)) = save_as.look.take() {
+            match task.take() {
+                None => save_as.look = Some((link, path, task)),
+                Some(Err(error)) => save_as.error = Some(error.to_string()),
+                Some(Ok(Some(_))) if !save_as.replace => {
+                    save_as.error = Some("There is a file with this name already.".to_owned());
+                    save_as.replace = true;
+                }
+                Some(Ok(entry)) => {
+                    self.link = Some(link);
+                    self.path = path;
+                    self.entry = entry;
+                    self.save(true);
+                    return;
+                }
+            }
+        }
         let shown = egui::Modal::new(egui::Id::unique("save as")).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading("Save");
@@ -820,6 +946,7 @@ impl Editor {
             save_as.place = save_as.place.min(places.len() - 1);
             egui::Grid::new("save").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("Folder");
+                let place = save_as.place;
                 egui::ComboBox::from_id_salt("place").width(340.0).selected_text(&places[save_as.place].title).show_ui(ui, |ui| {
                     for (index, place) in places.iter().enumerate() {
                         ui.selectable_value(&mut save_as.place, index, &place.title);
@@ -828,9 +955,10 @@ impl Editor {
                 ui.end_row();
                 ui.label("Name");
                 let response = field::show(ui, egui::TextEdit::singleline(&mut save_as.name).desired_width(340.0));
-                if response.changed() {
+                if response.changed() || save_as.place != place {
                     save_as.error = None;
                     save_as.replace = false;
+                    save_as.look = None;
                 }
                 ui.end_row();
             });
@@ -839,7 +967,11 @@ impl Editor {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let fine = shell_core::files::is_name(&save_as.name);
+                if save_as.look.is_some() {
+                    ui.spinner();
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                let fine = shell_core::files::is_name(&save_as.name) && save_as.look.is_none();
                 let text = if save_as.replace { "Replace" } else { "Save" };
                 (ui.add_enabled(fine, egui::Button::new(text)).clicked(), ui.button("Cancel").clicked())
             })
@@ -850,20 +982,11 @@ impl Editor {
             let place = &places[save_as.place];
             let path = join(&place.folder, &save_as.name);
             // What is shown in the pane may be old, so the computer is asked.
-            let there = place.link.files().map(|mut files| files.look(&path).ok());
-            match there {
+            // Not here, because it may have to connect first.
+            let (link, to) = (Arc::clone(&place.link), path.clone());
+            match Task::start(move |_| Ok(link.files()?.look(&to).ok())) {
+                Ok(task) => save_as.look = Some((Arc::clone(&place.link), path, task)),
                 Err(error) => save_as.error = Some(error.to_string()),
-                Ok(Some(_)) if !save_as.replace => {
-                    save_as.error = Some("There is a file with this name already.".to_owned());
-                    save_as.replace = true;
-                }
-                Ok(entry) => {
-                    self.link = Some(Arc::clone(&place.link));
-                    self.path = path;
-                    self.entry = entry;
-                    self.save(true);
-                    return;
-                }
             }
         }
         if !cancel && !shown.should_close() {

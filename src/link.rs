@@ -2,11 +2,14 @@
 //! SSH they share one connection, too.
 
 use crate::ask::{Asker, Question};
-use crate::files::{Files, Local};
+use crate::files::{Files, Local, quoted};
 use crate::profile::{Kind, Profile};
+use crate::root::Sudo;
+use crate::wsl::Wsl;
 use crate::{ftp, scp, sftp, ssh};
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Write};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The keys of servers that the user trusts, by their address.
@@ -23,21 +26,29 @@ pub struct Link {
     /// Those that were trusted once, for as long as the tab is open.
     once: Mutex<BTreeMap<String, String>>,
     jump: Option<Arc<Link>>,
+    /// If the shell is one of Linux in Windows.
+    wsl: Option<Wsl>,
     connection: Mutex<Option<Arc<ssh::Connection>>>,
+    pub(crate) sudo: Mutex<Option<Sudo>>,
     /// What the user typed, so that it is not asked again.
     typed: Mutex<Profile>,
 }
 
 impl Link {
     pub fn new(profile: Profile, jump: Option<Arc<Self>>, asker: Asker, hosts: Hosts) -> Arc<Self> {
+        let wsl = (profile.kind == Kind::Local)
+            .then(|| Wsl::of(&profile.command))
+            .flatten();
         Arc::new(Self {
             typed: Mutex::new(profile.clone()),
+            wsl,
             profile,
             asker,
             hosts,
             once: Mutex::default(),
             jump,
             connection: Mutex::new(None),
+            sudo: Mutex::new(None),
         })
     }
 
@@ -50,8 +61,13 @@ impl Link {
         Self::new(profile, None, asker, Hosts::default())
     }
 
+    /// Whether the files are those of this computer.
     pub fn is_local(&self) -> bool {
-        !self.profile.kind.has_files()
+        !self.profile.kind.has_files() && self.wsl.is_none()
+    }
+
+    pub fn wsl(&self) -> Option<&Wsl> {
+        self.wsl.as_ref()
     }
 
     /// The profile with what the user typed since.
@@ -76,8 +92,50 @@ impl Link {
         Ok(open)
     }
 
+    /// Whether `sh` can work, as it needs a Linux.
+    pub fn has_shell(&self) -> bool {
+        self.profile.kind.is_ssh()
+            || self.wsl.is_some()
+            || self.profile.kind == Kind::Local && cfg!(target_os = "linux")
+    }
+
+    /// Runs a script that reads `input`, on the computer of the files.
+    pub fn sh(&self, script: &str, input: &[u8]) -> io::Result<ssh::Done> {
+        if self.profile.kind.is_ssh() {
+            // The shell of the user may be another one.
+            let command = format!("exec sh -c {}", quoted(script));
+            return self.ssh()?.feed(&command, input);
+        }
+        let mut command = match &self.wsl {
+            Some(wsl) => wsl.command(script),
+            None => {
+                let mut command = Command::new("sh");
+                command.args(["-c", script]);
+                command
+            }
+        };
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut to) = child.stdin.take() {
+            // If it stops to read, its messages tell why.
+            let _ = to.write_all(input);
+        }
+        let done = child.wait_with_output()?;
+        Ok(ssh::Done {
+            status: done.status.code().map(i32::cast_unsigned),
+            output: done.stdout,
+            errors: done.stderr,
+        })
+    }
+
     /// Opens the files on the other side. Every transfer gets its own.
     pub fn files(&self) -> io::Result<Box<dyn Files>> {
+        if let Some(wsl) = &self.wsl {
+            return Ok(Box::new(scp::Scp::wsl(wsl.clone())));
+        }
         Ok(match self.profile.kind {
             Kind::Ssh | Kind::Sftp => Box::new(sftp::Sftp::open(self.ssh()?)?),
             Kind::Scp => Box::new(scp::Scp::new(self.ssh()?)),
@@ -140,6 +198,20 @@ mod tests {
     use super::*;
     use crate::ask::Answer;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn knows_whose_files_they_are() {
+        let of = |command: &str| {
+            let profile = Profile {
+                kind: Kind::Local,
+                command: command.to_owned(),
+                ..Profile::default()
+            };
+            Link::new(profile, None, Arc::new(|_| None), Hosts::default())
+        };
+        assert!(of("bash").is_local());
+        assert!(!of("wsl.exe -d Debian").is_local());
+    }
 
     #[test]
     fn asks_for_new_and_changed_keys() {

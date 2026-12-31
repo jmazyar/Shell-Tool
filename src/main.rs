@@ -90,7 +90,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = app::App::new(&cc.egui_ctx, options.settings, options.theme);
             for address in &options.open {
-                app.open_address(&cc.egui_ctx, address);
+                app.open_address(address);
             }
             Ok(Box::new(app))
         }),

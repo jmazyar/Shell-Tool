@@ -1,15 +1,22 @@
 //! Files over SSH for servers without SFTP. The files themselves go through
 //! the `scp` program of the server, and the rest is done with its commands.
+//! Linux in Windows has the same commands, and needs no `scp`.
 
 use crate::files::{Entry, Files, exists, name_of, quoted};
 use crate::ssh::{Connection, error, wait_for};
+use crate::wsl::Wsl;
 use russh::client::Msg;
 use russh::{Channel, ChannelMsg};
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
+enum Way {
+    Ssh(Arc<Connection>),
+    Wsl(Wsl),
+}
+
 pub struct Scp {
-    connection: Arc<Connection>,
+    way: Way,
 }
 
 /// Mode, size, time, and name.
@@ -17,19 +24,26 @@ const STAT: &str = "stat -c '%f %s %Y %n'";
 
 impl Scp {
     pub fn new(connection: Arc<Connection>) -> Self {
-        Self { connection }
+        Self {
+            way: Way::Ssh(connection),
+        }
+    }
+
+    pub fn wsl(wsl: Wsl) -> Self {
+        Self { way: Way::Wsl(wsl) }
     }
 
     fn run(&self, command: &str) -> io::Result<String> {
-        let output = self
-            .connection
-            .run(&format!("LC_ALL=C; export LC_ALL; {command}"))?;
-        Ok(String::from_utf8_lossy(&output.worked()?).into_owned())
+        let command = format!("LC_ALL=C; export LC_ALL; {command}");
+        let output = match &self.way {
+            Way::Ssh(connection) => connection.run(&command)?.worked()?,
+            Way::Wsl(wsl) => wsl.run(&command)?,
+        };
+        Ok(String::from_utf8_lossy(&output).into_owned())
     }
 
-    fn pour(&self, path: &str, from: &mut dyn Read) -> io::Result<()> {
-        let mut remote =
-            Remote::start(&self.connection, &format!("cat > {}", Self::argument(path)))?;
+    fn pour(connection: &Connection, path: &str, from: &mut dyn Read) -> io::Result<()> {
+        let mut remote = Remote::start(connection, &format!("cat > {}", Self::argument(path)))?;
         loop {
             let mut data = vec![0; 64 * 1024];
             let read = from.read(&mut data)?;
@@ -64,7 +78,7 @@ impl Scp {
 }
 
 /// Reads a line of `STAT`.
-fn read_stat(line: &str) -> Option<Entry> {
+pub(crate) fn read_stat(line: &str) -> Option<Entry> {
     let mut parts = line.splitn(4, ' ');
     let mode = u32::from_str_radix(parts.next()?, 16).ok()?;
     let size = parts.next()?.parse().ok()?;
@@ -173,10 +187,11 @@ impl Files for Scp {
     }
 
     fn read(&mut self, path: &str, _size: u64, to: &mut dyn Write) -> io::Result<()> {
-        let mut remote = Remote::start(
-            &self.connection,
-            &format!("scp -f {}", Self::argument(path)),
-        )?;
+        let connection = match &self.way {
+            Way::Ssh(connection) => connection,
+            Way::Wsl(wsl) => return wsl.read(&format!("cat {}", Self::argument(path)), to),
+        };
+        let mut remote = Remote::start(connection, &format!("scp -f {}", Self::argument(path)))?;
         remote.send(vec![0])?;
         // Such as `C0644 1234 name`.
         let header = remote.line()?;
@@ -200,14 +215,15 @@ impl Files for Scp {
     }
 
     fn write(&mut self, path: &str, size: u64, from: &mut dyn Read) -> io::Result<()> {
+        let connection = match &self.way {
+            Way::Ssh(connection) => connection,
+            Way::Wsl(wsl) => return wsl.write(&format!("cat > {}", Self::argument(path)), from),
+        };
         if size == crate::archive::UNKNOWN {
             // The protocol wants to know it before.
-            return self.pour(path, from);
+            return Self::pour(connection, path, from);
         }
-        let mut remote = Remote::start(
-            &self.connection,
-            &format!("scp -t {}", Self::argument(path)),
-        )?;
+        let mut remote = Remote::start(connection, &format!("scp -t {}", Self::argument(path)))?;
         remote.confirmed()?;
         // The name has no meaning here, because the path is a file.
         remote.send(format!("C0644 {size} file\n").into_bytes())?;

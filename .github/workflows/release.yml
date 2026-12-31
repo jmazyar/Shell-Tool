@@ -170,9 +170,8 @@ jobs:
           ACTOR: ${{ github.actor }}
           ACTOR_ID: ${{ github.actor_id }}
         run: |
-          mkdir -p docs/screenshots
-          cp "$RUNNER_TEMP"/pictures/readme/{terminal,files,system,editor,compose}.png docs/screenshots/
-          git add docs/screenshots
+          cp "$RUNNER_TEMP"/pictures/readme/{terminal,files,system,editor,compose}.png assets/
+          git add assets/{terminal,files,system,editor,compose}.png
           if git diff --cached --quiet; then
             echo '::notice::The screenshots are the same as before.'
             exit 0

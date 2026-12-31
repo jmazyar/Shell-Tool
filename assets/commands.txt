@@ -394,11 +394,24 @@ terraform output | Show the outputs
 terraform import {{address}} {{id}} | Take over something that exists already
 
 [Ansible]
-ansible all -i {{inventory=inventory.ini}} -m ping | Test the connection to all hosts
-ansible-playbook -i {{inventory=inventory.ini}} {{file=playbook.yml}} --check --diff | Show what a playbook would change
-! ansible-playbook -i {{inventory=inventory.ini}} {{file=playbook.yml}} | Run a playbook
+ansible all -i {{inventory=inventory.yml}} -m ping | Test the connection to all hosts
+ansible-playbook -i {{inventory=inventory.yml}} {{file=playbook.yml}} --check --diff | Show what a playbook would change
+! ansible-playbook -i {{inventory=inventory.yml}} {{file=playbook.yml}} | Run a playbook
 ansible-galaxy install -r requirements.yml | Get the roles that are needed
 ansible-vault edit {{file}} | Change an encrypted file
+ansible-inventory -i {{inventory=inventory.yml}} --graph | Show the groups and their hosts
+ansible-playbook {{file=playbook.yml}} --syntax-check | Check a playbook without connecting
+ansible-lint {{file=playbook.yml}} | Look for mistakes and bad habits, if installed
+! ansible-playbook -i {{inventory=inventory.yml}} {{file=playbook.yml}} --limit {{host}} | Run a playbook for some hosts only
+! ansible-playbook -i {{inventory=inventory.yml}} {{file=playbook.yml}} --tags {{tag}} | Run only the tasks with a tag
+! ansible-playbook -i {{inventory=inventory.yml}} {{file=playbook.yml}} --ask-become-pass | Run a playbook, and ask for the password of sudo
+ansible {{host=all}} -i {{inventory=inventory.yml}} -m setup | Show what Ansible knows about hosts
+ansible {{host=all}} -i {{inventory=inventory.yml}} -a "{{command=uptime}}" | Run one command on many hosts
+ansible-galaxy collection install {{collection=community.general}} | Install more modules
+ansible-galaxy role init {{name}} | Start a new role, with its folders
+ansible-vault create {{file=secrets.yml}} | Make an encrypted file
+ansible-vault encrypt {{file=secrets.yml}} | Encrypt a file that is there
+ansible-doc {{module=ansible.builtin.copy}} | Show the help of a module
 
 [Web servers and databases]
 sudo nginx -t | Check the settings of nginx
@@ -410,3 +423,95 @@ pg_dump -h {{host=localhost}} -U {{user=postgres}} -Fc {{database}} > {{file=bac
 mysql -h {{host=localhost}} -u {{user=root}} -p {{database}} | Open MySQL or MariaDB
 mysqldump -u {{user=root}} -p --single-transaction {{database}} > {{file=backup.sql}} | Back up a MySQL database
 redis-cli -h {{host=localhost}} info memory | Show how much memory Redis uses
+sudo nginx -T | Show all settings of nginx in one text
+sudo apachectl configtest | Check the settings of Apache
+sudo tail -f /var/log/nginx/error.log | Follow the errors of nginx
+awk '{print $1}' {{file=/var/log/nginx/access.log}} | sort | uniq -c | sort -rn | head -n 20 | Show who asks a web server most
+sudo -u postgres psql -c '\l+' | List the databases of PostgreSQL, with their size
+sudo -u postgres psql -c "SELECT pid, state, query FROM pg_stat_activity WHERE state <> 'idle'" | Show what PostgreSQL works on
+sudo -u postgres createuser --pwprompt {{user}} | Add a user to PostgreSQL
+sudo -u postgres createdb -O {{user}} {{database}} | Make a database for a user of PostgreSQL
+! pg_restore -h {{host=localhost}} -U {{user=postgres}} -d {{database}} --clean --if-exists {{file=backup.dump}} | Put a backup back into PostgreSQL
+! mysql -u {{user=root}} -p {{database}} < {{file=backup.sql}} | Put a backup back into MySQL
+mysql -u {{user=root}} -p -e "SHOW FULL PROCESSLIST" | Show what MySQL works on
+sqlite3 {{file=data.db}} .tables | List the tables of an SQLite file
+sqlite3 {{file=data.db}} ".backup '{{backup=backup.db}}'" | Back up an SQLite file while it is used
+
+[Sessions that stay]
+tmux new -s {{name=main}} | Start a session that goes on without you. Ctrl+B, then D, leaves it.
+tmux ls | List the sessions of tmux
+tmux attach -t {{name=main}} | Go back to a session of tmux
+! tmux kill-session -t {{name=main}} | End a session, with what runs in it
+screen -S {{name=main}} | Start a session with screen. Ctrl+A, then D, leaves it.
+screen -r {{name=main}} | Go back to a session of screen
+nohup {{command}} > {{file=output.log}} 2>&1 & | Run a command that goes on after you sign out
+fg | Bring back what runs in the background
+sudo systemd-run --unit={{name=job}} {{command}} | Run a command as a service, with a log of its own
+watch -n {{seconds=2}} "{{command}}" | Run a command again and again, and show the result
+
+[Certificates]
+openssl x509 -in {{file=server.crt}} -noout -text | Show what is in a certificate
+openssl x509 -in {{file=server.crt}} -noout -subject -issuer -enddate | Show the owner and the end of a certificate
+openssl x509 -in {{file=server.crt}} -noout -checkend 2592000 | Tell whether a certificate ends in the next 30 days
+openssl x509 -in {{file=server.crt}} -noout -pubkey | openssl sha256 | Show the print of a certificate, to compare it with its key
+openssl pkey -in {{key=server.key}} -pubout | openssl sha256 | Show the print of a key, to compare it with its certificate
+openssl req -new -newkey rsa:2048 -nodes -keyout {{key=server.key}} -out {{file=server.csr}} -subj "/CN={{domain}}" -addext "subjectAltName=DNS:{{domain}}" | Make a key, and a request for a certificate
+openssl verify -CAfile {{authority=ca.crt}} {{file=server.crt}} | Check who signed a certificate
+openssl pkcs12 -export -in {{file=server.crt}} -inkey {{key=server.key}} -out {{archive=server.p12}} | Put a certificate and its key in one file, for Windows and Java
+openssl pkcs12 -in {{archive=server.p12}} -nodes -out {{file=server.pem}} | Take a certificate and its key out of such a file
+sudo certbot certificates | List the certificates of Let's Encrypt
+sudo cp {{file=ca.crt}} /usr/local/share/ca-certificates/ && sudo update-ca-certificates | Trust an authority of your own on Debian and Ubuntu
+sudo cp {{file=ca.crt}} /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust | Trust an authority of your own on Fedora and Red Hat
+
+[Firewall]
+sudo ufw status numbered | Show the rules on Ubuntu, with their numbers
+sudo ufw allow from {{address}} to any port {{port}} proto tcp | Open a port for one address on Ubuntu
+! sudo ufw delete {{number}} | Remove a rule on Ubuntu
+! sudo ufw deny {{port}}/tcp | Close a port on Ubuntu
+sudo ufw limit ssh | Slow down who tries to sign in too often on Ubuntu
+sudo firewall-cmd --permanent --add-service={{service=https}} && sudo firewall-cmd --reload | Open a service on Fedora and Red Hat
+sudo firewall-cmd --permanent --add-port={{port}}/tcp && sudo firewall-cmd --reload | Open a port on Fedora and Red Hat
+! sudo firewall-cmd --permanent --remove-port={{port}}/tcp && sudo firewall-cmd --reload | Close a port on Fedora and Red Hat
+sudo iptables -L -n -v --line-numbers | Show the rules of older systems, and how often they were used
+sudo getenforce | Tell whether SELinux is on
+sudo ausearch -m AVC -ts recent | Show what SELinux did not allow lately
+! sudo restorecon -Rv {{folder=/var/www}} | Give files the labels of SELinux that they should have
+sudo aa-status | Show what AppArmor watches
+
+[Backups]
+restic -r {{repository=/backup}} init | Start a place for encrypted backups
+restic -r {{repository=/backup}} backup {{folder}} | Back up a folder. Only what is new takes space.
+restic -r {{repository=/backup}} snapshots | List the backups
+restic -r {{repository=/backup}} check | Check the backups for damage
+! restic -r {{repository=/backup}} restore latest --target {{folder=/tmp/restore}} | Get the newest backup back into a folder
+! restic -r {{repository=/backup}} forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune | Delete old backups by a plan
+borg create --stats {{repository=/backup}}::{{name=today}} {{folder}} | Back up a folder with Borg
+borg list {{repository=/backup}} | List the backups of Borg
+rclone copy {{folder}} {{target=remote:backup}} --progress | Copy a folder to a cloud storage
+rclone lsd {{target=remote:}} | List the folders of a cloud storage
+docker run --rm -v {{volume}}:/data:ro -v "$PWD":/backup alpine tar -czf /backup/{{file=volume.tar.gz}} -C /data . | Back up a volume of Docker
+
+[Cloud]
+aws sts get-caller-identity | Show who you are signed in as at AWS
+aws ec2 describe-instances --query "Reservations[].Instances[].[InstanceId,State.Name,PublicIpAddress]" --output table | List the servers at AWS
+aws s3 ls s3://{{bucket}}/ --human-readable | List the files of an S3 bucket
+aws s3 sync {{folder=.}} s3://{{bucket}}/{{target=backup}} --dryrun | Show what would be copied to an S3 bucket
+aws eks update-kubeconfig --name {{cluster}} --region {{region=eu-central-1}} | Use a Kubernetes cluster of AWS with kubectl
+az login | Sign in to Azure
+az account show --output table | Show which subscription of Azure is used
+az vm list -d --output table | List the servers at Azure
+az aks get-credentials --resource-group {{group}} --name {{cluster}} | Use a Kubernetes cluster of Azure with kubectl
+gcloud auth login | Sign in to Google Cloud
+gcloud compute instances list | List the servers at Google Cloud
+gcloud container clusters get-credentials {{cluster}} --region {{region=europe-west3}} | Use a Kubernetes cluster of Google Cloud with kubectl
+hcloud server list | List the servers at Hetzner Cloud
+
+[WSL]
+explorer.exe . | Open this folder of Linux in Windows
+wslpath -w {{path=.}} | Show how Windows calls a path of Linux
+wslpath -u '{{path=C:/Users}}' | Show how Linux calls a path of Windows
+cd /mnt/c/Users && ls | Go to the files of Windows
+wsl.exe -l -v | List what is installed, and what runs
+! wsl.exe --terminate {{name=Ubuntu}} | Stop one Linux, with all that runs in it
+! wsl.exe --shutdown | Stop all of WSL, also this terminal. Needed after a change of .wslconfig
+cat /etc/wsl.conf | Show the settings of this Linux, such as systemd

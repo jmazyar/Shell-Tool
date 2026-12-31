@@ -19,7 +19,7 @@ row() {
 }
 
 cat <<EOF
-Shell Tool connects to servers and devices over SSH, SFTP, SCP, FTP, Telnet, and serial ports, with a file manager, and helps with Linux commands, Docker, Kubernetes, and Terraform. Each download is a single file with no installer.
+Shell Tool connects to servers and devices over SSH, SFTP, SCP, FTP, Telnet, and serial ports, with a file manager, and helps with Linux commands, Docker, Kubernetes, Terraform, and Ansible. Each download is a single file with no installer.
 
 ## Downloads
 

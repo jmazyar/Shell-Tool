@@ -25,7 +25,6 @@ pub struct Form {
     port: String,
     baud: String,
     ports: Vec<String>,
-    shells: Vec<String>,
     keys: Vec<String>,
     first: bool,
 }
@@ -45,7 +44,6 @@ impl Form {
             old,
             keep: old,
             ports: session::serial_ports(),
-            shells: local::shells(),
             keys: keys(),
             first: true,
         }
@@ -256,9 +254,9 @@ impl Form {
                         .desired_width(WIDTH - 82.0);
                     field::show(ui, edit.hint_text("your shell"));
                     ui.menu_button("Choose", |ui| {
-                        for shell in &self.shells {
-                            if ui.button(shell).clicked() {
-                                profile.command.clone_from(shell);
+                        for shell in local::shells() {
+                            if ui.button(&shell).clicked() {
+                                profile.command = shell;
                             }
                         }
                         ui.separator();
