@@ -1,0 +1,405 @@
+name: Build/Release
+
+# Started by hand from the Actions tab: pick the platforms. The checks always run. The
+# selected platforms are built and published as the single "latest" release, which replaces
+# the one before: there are no version numbers or version tags. With no platform ticked, it
+# only runs the checks.
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows (x64 and ARM64)
+        type: boolean
+        default: true
+      linux:
+        description: Linux (x64 and ARM64)
+        type: boolean
+        default: true
+      macos:
+        description: macOS (Apple silicon and Intel). A Mac is not always free, and the release waits for it.
+        type: boolean
+        default: false
+      screenshots:
+        description: Update the README screenshots. Committed only if every check passes.
+        type: boolean
+        default: false
+      extra-checks:
+        description: Extra checks. Docker, Kubernetes, and Terraform read the files that the forms write. Takes longer.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Releases run one at a time; checks run whenever they are started.
+concurrency:
+  group: ${{ (inputs.windows || inputs.linux || inputs.macos) && 'release' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Reads the form: the platforms to build.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      date: ${{ steps.plan.outputs.date }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Plan the run
+        id: plan
+        shell: bash
+        env:
+          WINDOWS: ${{ inputs.windows }}
+          LINUX: ${{ inputs.linux }}
+          MACOS: ${{ inputs.macos }}
+          EXTRA: ${{ inputs.extra-checks }}
+        run: |
+          all='[
+            {"name":"windows-x64","os":"windows-2025","target":"x86_64-pc-windows-msvc"},
+            {"name":"windows-arm64","os":"windows-2025","target":"aarch64-pc-windows-msvc"},
+            {"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu"},
+            {"name":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu"},
+            {"name":"macos-universal","os":"macos-latest","target":"aarch64-apple-darwin"}
+          ]'
+          matrix=$(jq -c --argjson windows "$WINDOWS" --argjson linux "$LINUX" --argjson macos "$MACOS" \
+            '{windows: $windows, linux: $linux, macos: $macos} as $on
+              | {include: map(select($on[.name | split("-")[0]]))}' <<< "$all")
+          names=$(jq -r '[.include[].name] | join(", ")' <<< "$matrix")
+          {
+            echo "build=$([[ -n "$names" ]] && echo true || echo false)"
+            # About shows it, the same one in every build.
+            echo "date=$(date -u +%Y-%m-%d)"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+          {
+            if [[ -n "$names" ]]; then echo "### Release: $names"; else echo "### Checks only"; fi
+            echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
+            echo "Extra checks: $EXTRA."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The tests with Clippy. Not on macOS, because a Mac is not always free.
+  check:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      # On Linux, the tests connect to real servers. They run on the runner itself.
+      - name: Install the servers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server vsftpd socat openssl zip unzip inetutils-telnetd zsh fish iproute2 rsync
+      # What went wrong is also shown on the page of the run, without the log.
+      - name: Tests
+        shell: bash
+        env:
+          NO_SERVERS: ${{ runner.os != 'Linux' && '1' || '' }}
+        run: |
+          run_tests() {
+            if [[ "$RUNNER_OS" != Linux ]]; then
+              cargo test --no-fail-fast
+              return
+            fi
+            # Compiled first, so that the servers do not wait for it.
+            cargo test --no-run || return
+            # The servers need root, and the tests run as the usual user.
+            sudo .github/scripts/test-servers.sh sudo -u "$(id -un)" --preserve-env=SERVERS \
+              env "PATH=$PATH" "HOME=$HOME" CI=true CARGO_TERM_COLOR=always cargo test --no-fail-fast
+          }
+          run_tests 2>&1 | tee test.log || {
+            # One message for each error or failed test. GitHub shows ten at most.
+            perl -0ne '
+              s/\e\[[0-9;]*m//g; s/\r//g;
+              for (grep { /^error|panicked at/m } split /\n\n+/) {
+                last if $n++ == 9;
+                $_ = substr $_, 0, 2500;
+                s/%/%25/g; s/\n/%0A/g;
+                print "::error title=Tests::$_\n";
+              }' test.log
+            exit 1
+          }
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets
+      # A note only: the formatted files are attached to the run.
+      - name: Formatting
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          cargo fmt --check >/dev/null || echo '::notice::Some files are not formatted. The formatted ones, and Cargo.lock, are attached to this run.'
+          cargo fmt
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          name: formatted-source
+          path: |
+            Cargo.lock
+            build.rs
+            src
+            tests
+
+  # Opens the app on a virtual screen, and attaches pictures of it.
+  pictures:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y openssh-server vsftpd socat openssl inetutils-telnetd xvfb xdotool mesa-vulkan-drivers fonts-noto-cjk libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
+      - run: cargo build
+      # With an SSH server on the runner, so that there is something to see.
+      - name: Take pictures
+        run: |
+          sudo .github/scripts/test-servers.sh .github/scripts/pictures.sh target/debug/shell-tool pictures
+          sudo chown -R "$(id -un)" pictures
+          # The app ended, or did not start.
+          for name in terminal both files editor about system linux welcome compose connection password narrow; do
+            [[ -s "pictures/$name.png" ]] || { echo "::error::There is no picture of $name."; missing=1; }
+          done
+          exit "${missing:-0}"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+
+  # Puts the pictures of the app in the README. The only job that commits to the branch.
+  screenshots:
+    needs: [check, pictures]
+    if: inputs.screenshots && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      # The newest commit of the branch, which may have moved on during the checks.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+      - name: Commit the screenshots
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          mkdir -p docs/screenshots
+          cp "$RUNNER_TEMP"/pictures/readme/{terminal,files,system,editor,compose}.png docs/screenshots/
+          git add docs/screenshots
+          if git diff --cached --quiet; then
+            echo '::notice::The screenshots are the same as before.'
+            exit 0
+          fi
+          # In the name of whoever started the run.
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR_ID+$ACTOR@users.noreply.github.com"
+          git commit -m 'Update screenshots'
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+  # Lets the real tools read what the forms write.
+  recipes:
+    needs: plan
+    if: inputs.extra-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Write the files
+        run: |
+          mkdir -p recipes
+          RECIPES="$PWD/recipes" cargo test --lib
+          ls -R recipes
+      - name: Docker Compose
+        run: |
+          # The passwords come from outside, and only have to be there.
+          grep -oE '\$\{[A-Z_]+' recipes/compose.yaml | sort -u | sed 's/^..//; s/$/=test/' > recipes/.env
+          docker compose -f recipes/compose.yaml config -q
+      - name: Kubernetes
+        if: ${{ !cancelled() }}
+        run: |
+          cd recipes
+          docker run --rm -v "$PWD:/r:ro" -w /r ghcr.io/yannh/kubeconform:latest \
+            -strict -summary kubernetes-*.yaml ./*.service.yaml ./*.network-policy.yaml
+      - name: Terraform
+        if: ${{ !cancelled() }}
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -f key
+          for folder in recipes/terraform-*; do
+            echo "::group::$folder"
+            docker run --rm -v "$PWD/$folder:/w" -v "$PWD/key.pub:/root/.ssh/id_ed25519.pub:ro" -w /w --entrypoint sh \
+              hashicorp/terraform:latest -c 'terraform init -no-color && terraform validate -no-color' || failed=1
+            echo '::endgroup::'
+          done
+          exit "${failed:-0}"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      SHELL_TOOL_BUILD_DATE: ${{ needs.plan.outputs.date }}
+      # Only for the update check, which looks for a higher one.
+      SHELL_TOOL_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Package Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/shell-tool.exe" "dist/shell-tool-${{ matrix.name }}.exe"
+
+      - name: Package Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --target ${{ matrix.target }}
+          mkdir -p dist
+          tar -czf "dist/shell-tool-${{ matrix.name }}.tar.gz" -C "target/${{ matrix.target }}/release" shell-tool
+
+      - name: Package macOS app
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          # macOS wants a number that grows with every build. Nobody has to choose it.
+          version="1.0.$GITHUB_RUN_NUMBER"
+          app="dist/Shell Tool.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/shell-tool" \
+            target/aarch64-apple-darwin/release/shell-tool \
+            target/x86_64-apple-darwin/release/shell-tool
+          iconset="$RUNNER_TEMP/AppIcon.iconset"
+          mkdir -p "$iconset"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size assets/app_icon_1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z $double $double assets/app_icon_1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>shell-tool</string>
+            <key>CFBundleIdentifier</key><string>com.jmazyar.shellTool</string>
+            <key>CFBundleName</key><string>Shell Tool</string>
+            <key>CFBundleDisplayName</key><string>Shell Tool</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/shell-tool-macos-universal.zip
+          rm -rf "$app"
+
+      - name: Report sizes
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.name }}"
+            echo '| File | Size |'
+            echo '| --- | --- |'
+            for file in dist/*; do
+              bytes=$(wc -c < "$file")
+              echo "| $(basename "$file") | $(awk "BEGIN { printf \"%.1f MB\", $bytes / 1048576 }") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The single "latest" release. The files go to a draft first. Once all of them are uploaded,
+  # the release before and its tag are deleted and the draft takes their place, so the
+  # download links are missing only for a moment.
+  release:
+    needs: [plan, check, pictures, recipes, build]
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Replace the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_DATE: ${{ needs.plan.outputs.date }}
+        run: |
+          # GitHub does not let a workflow create a tag for a commit whose workflow files differ
+          # from the default branch, as when they are changed while this run builds.
+          default="$(gh api "repos/$GH_REPO" --jq .default_branch)"
+          changed="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$default" \
+            --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | join(", ")')"
+          if [[ -n "$changed" ]]; then
+            echo "::error::The workflow files on $default ($changed) changed after ${GITHUB_SHA::7}. Start Build/Release again from the newest commit."
+            exit 1
+          fi
+          (cd dist && sha256sum -- * > "$RUNNER_TEMP/sums" && mv "$RUNNER_TEMP/sums" SHA256SUMS.txt)
+          # What the update check of the app reads.
+          { echo "build $GITHUB_RUN_NUMBER"; echo "date $BUILD_DATE"; cat dist/SHA256SUMS.txt; } > dist/build.txt
+          notes="$RUNNER_TEMP/release-notes.md"
+          .github/scripts/release-notes.sh "$GH_REPO" dist > "$notes"
+
+          # A draft may be left from a run that stopped halfway.
+          gh release delete latest-draft --yes 2>/dev/null || true
+          gh release create latest-draft dist/* --draft --target "$GITHUB_SHA" \
+            --title "Shell Tool" --notes-file "$notes"
+          id="$(gh api "repos/$GH_REPO/releases?per_page=100" \
+            --jq '[.[] | select(.draft and .tag_name == "latest-draft")][0].id // empty')"
+          if [[ -z "$id" ]]; then
+            echo '::error::The new release was not found after its upload. The one before is still there.'
+            exit 1
+          fi
+
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          # A tag left without its release would hold the new one on the old commit.
+          gh api --method DELETE "repos/$GH_REPO/git/refs/tags/latest" >/dev/null 2>&1 || true
+          url="$(gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name=latest \
+            -f target_commitish="$GITHUB_SHA" -F draft=false -f make_latest=true --jq .html_url)"
+          echo "**Published**: $url" >> "$GITHUB_STEP_SUMMARY"

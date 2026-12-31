@@ -1,0 +1,370 @@
+# Category: a line for each command, as `command | what it does`.
+# A `!` before it marks a command that deletes, stops, or overwrites something.
+# {{name}} is asked for. {{name=value}} suggests a value.
+
+[What is wrong?]
+uptime; free -h; df -h -x tmpfs -x devtmpfs; systemctl --failed --no-pager | Show load, memory, disks, and failed services at once
+sudo dmesg -T --level=err,warn | tail -n 30 | Show the last problems that the kernel had
+sudo journalctl -k -g "out of memory" --no-pager | Show programs that were ended because memory ran out
+mpstat -P ALL 1 3 | Show the load of each processor. Needs the package sysstat.
+pidstat 1 3 | Show what each process does now. Needs the package sysstat.
+iostat -xz 1 3 | Show how busy the disks are. Needs the package sysstat.
+sar -n DEV 1 3 | Show the traffic of each network card. Needs the package sysstat.
+sar -n TCP,ETCP 1 3 | Show new and repeated connections. Needs the package sysstat.
+sudo iotop -o | Show which processes use the disks, if installed
+systemd-cgtop | Show which services use the most
+systemd-analyze blame | head -n 15 | Show what makes the start slow
+curl -sS -o /dev/null -w "%{http_code} %{time_total}s\n" {{url=http://localhost}} | Test whether a website answers, and how fast
+
+[Help]
+man {{command}} | Read the manual. / searches, q ends it.
+apropos {{word}} | Find commands by what they do
+{{command}} --help | less | Show the options of a command
+command -v {{command}} | Show where a program is
+type {{command}} | Tell whether it is a program, an alias, or a part of the shell
+curl cheat.sh/{{command=tar}} | Get examples from cheat.sh, on the internet
+history | grep {{text}} | Find a command that was used before
+sudo !! | Run the last command again as root
+watch -n 2 "{{command=df -h}}" | Run a command every two seconds
+time {{command}} | Measure how long a command takes
+{{command}} 2>&1 | tee {{file=output.log}} | Show the output, and write it to a file too
+echo "$PATH" | tr ':' '\n' | Show where programs are looked for
+export {{variable}}={{value}} | Set a variable for this shell and what it starts
+source ~/.bashrc | Read the settings of the shell again
+
+[Files and folders]
+ls -lah | List all files with sizes and permissions
+pwd | Show the current folder
+cd {{folder}} | Go to a folder
+cd - | Go back to the folder before
+tree -L 2 | Show folders as a tree, two levels deep
+mkdir -p {{folder}} | Make a folder, with those above it
+cp -a {{from}} {{to}} | Copy with permissions and times
+mv {{from}} {{to}} | Move or rename
+! rm {{file}} | Delete a file
+! rm -r {{folder}} | Delete a folder with everything in it
+ln -s {{target}} {{link}} | Make a symbolic link
+touch {{file}} | Make an empty file, or update its time
+stat {{file}} | Show size, times, owner, and permissions
+file {{file}} | Tell what kind of file it is
+realpath {{file}} | Show the full path
+rsync -avh --progress {{from}}/ {{to}}/ | Copy only what differs, also between computers
+! rsync -avh --delete {{from}}/ {{to}}/ | Make a folder equal to another one
+sha256sum {{file}} | Show the checksum of a file
+cp -a {{file}} {{file}}.bak | Keep a copy before a file is changed
+ls -lt | head -n 15 | Show what changed last
+nano {{file}} | Edit a file. Ctrl+O saves, Ctrl+X ends it.
+vim {{file}} | Edit a file. Esc :wq saves and ends it, Esc :q! throws changes away.
+sudoedit {{file}} | Edit a file of the system
+! truncate -s 0 {{file}} | Empty a file that a program still writes to
+
+[Text and search]
+less {{file}} | Read a file page by page. q ends it.
+tail -n 100 {{file}} | Show the last 100 lines
+tail -f {{file}} | Show new lines as they are written
+head -n 20 {{file}} | Show the first 20 lines
+grep -rn "{{text}}" {{folder=.}} | Search a text in all files of a folder
+grep -i "{{text}}" {{file}} | Search without regard to capital letters
+grep -v "^#" {{file}} | grep -v "^$" | Show a settings file without comments and empty lines
+find {{folder=.}} -name "{{pattern=*.log}}" | Find files by name
+find {{folder=.}} -type f -size +100M | Find files larger than 100 MB
+find {{folder=.}} -type f -mtime -1 | Find files that changed in the last day
+! find {{folder=.}} -name "{{pattern=*.tmp}}" -type f -delete | Delete all files with such a name
+! sed -i 's/{{old}}/{{new}}/g' {{file}} | Replace a text in a file
+awk '{print $1}' {{file}} | Show the first column
+sort {{file}} | uniq -c | sort -rn | Count equal lines, the most frequent first
+wc -l {{file}} | Count the lines
+diff -u {{old}} {{new}} | Compare two files
+jq . {{file}} | Show JSON in a readable form
+column -t {{file}} | Line up columns
+grep -n -C 3 "{{text}}" {{file}} | Show three lines before and after each place
+grep -rl "{{text}}" {{folder=.}} | Show only the names of files with a text
+sed -n '{{from=10}},{{to=20}}p' {{file}} | Show some lines out of the middle
+cut -d'{{character=:}}' -f{{number=1}} {{file}} | Show one column of lines that a character splits
+sort -u {{file}} | Sort lines, each one once
+tail -F {{file}} | grep --line-buffered -i "{{text=error}}" | Follow a log, but only lines with a text
+zgrep -i "{{text}}" {{file=/var/log/syslog.1.gz}} | Search in a compressed log
+
+[Permissions]
+chmod +x {{file}} | Make a file executable
+chmod 600 {{file}} | Only the owner can read and write, as for private keys
+chmod -R u=rwX,go=rX {{folder}} | The usual permissions for a folder with its files
+! chown -R {{user}}:{{group}} {{folder}} | Change the owner of everything in a folder
+id | Show the user and the groups
+umask | Show the permissions that new files get
+getfacl {{file}} | Show additional permissions
+namei -l {{file}} | Show the permissions of all folders on the way to a file
+sudo -u {{user=www-data}} test -r {{file}} && echo yes || echo no | Test whether another user can read a file
+find {{folder}} -type d -exec chmod 755 {} + | Set the permissions of folders only
+find {{folder}} -type f -exec chmod 644 {} + | Set the permissions of files only
+setfacl -m u:{{user}}:rwX {{file}} | Give one more user access
+
+[Disks]
+df -h | Show free space on all disks
+du -sh {{folder=.}} | Show the size of a folder
+du -h --max-depth=1 {{folder=.}} | sort -h | Show the size of each folder, the largest last
+lsblk -f | Show disks, partitions, and file systems
+findmnt | Show what is mounted where
+sudo mount {{device}} {{folder}} | Mount a disk
+! sudo umount {{folder}} | Unmount a disk
+df -i | Show free inodes, for a disk that is full without large files
+sudo lsof +L1 | Find deleted files that still take space
+sudo smartctl -a {{device=/dev/sda}} | Show the health of a disk
+sudo du -xh / --max-depth=2 2>/dev/null | sort -h | tail -n 20 | Find the largest folders of the system
+sudo find / -xdev -type f -size +500M -exec ls -lh {} + | Find the largest files of the system
+ncdu {{folder=/}} | Look through folders by size, if installed
+sudo blkid | Show the IDs of file systems, for /etc/fstab
+sudo findmnt --verify | Check /etc/fstab before a restart
+swapon --show | Show the swap space
+
+[Processes and memory]
+top | Show the busiest processes. q ends it.
+htop | The same with colors and mouse, if installed
+ps aux --sort=-%mem | head -n 15 | Show what uses the most memory
+ps aux --sort=-%cpu | head -n 15 | Show what uses the most processor time
+pgrep -af {{name}} | Find processes by name
+! kill {{pid}} | Ask a process to end
+! kill -9 {{pid}} | End a process at once
+free -h | Show used and free memory
+uptime | Show how long the computer runs, and its load
+nohup {{command}} > output.log 2>&1 & | Run a command that goes on after signing out
+lsof -p {{pid}} | Show the files that a process has open
+vmstat 1 5 | Show load on memory, disk, and processor, five times
+pstree -p | Show which process started which
+! pkill {{name}} | End all processes with a name
+jobs -l | Show what this shell runs in the background
+lscpu | Show the processor
+sudo renice -n 10 -p {{pid}} | Let a process wait for others
+nvidia-smi | Show the load of an NVIDIA card
+
+[Services and logs]
+systemctl status {{service}} | Show whether a service runs
+sudo systemctl start {{service}} | Start a service
+! sudo systemctl stop {{service}} | Stop a service
+! sudo systemctl restart {{service}} | Restart a service
+sudo systemctl enable --now {{service}} | Start a service now and with the system
+systemctl --failed | Show services that failed
+systemctl list-timers | Show planned jobs of systemd
+sudo systemctl daemon-reload | Read changed unit files
+journalctl -u {{service}} -n 100 --no-pager | Show the last log lines of a service
+journalctl -u {{service}} -f | Follow the log of a service
+journalctl -p err -b | Show errors since the start of the computer
+journalctl --disk-usage | Show how much space the logs take
+! sudo journalctl --vacuum-time=14d | Delete logs older than two weeks
+dmesg -T | tail -n 50 | Show the last messages of the kernel
+crontab -l | List the planned jobs of the user
+crontab -e | Change the planned jobs of the user
+systemctl list-units --type=service --state=running | List the services that run
+systemctl cat {{service}} | Show the unit file of a service
+sudo systemctl edit {{service}} | Change settings of a service, apart from its own file
+! sudo systemctl disable --now {{service}} | Stop a service, and do not start it with the system
+journalctl --since "1 hour ago" --no-pager | Show the log of the last hour
+journalctl -u {{service}} --since today -p warning | Show today's warnings of a service
+sudo tail -f /var/log/syslog | Follow the log of the system on older Debian and Ubuntu
+
+[Network]
+ip -br a | Show the addresses of this computer
+ip r | Show the routes
+ss -tulpn | Show open ports, with the programs behind them
+ping -c 4 {{host}} | Test whether a host answers
+traceroute {{host}} | Show the way to a host
+dig +short {{name}} | Look up the address of a name
+curl -I {{url}} | Show the answer of a web server without the page
+curl -fsSLO {{url}} | Download a file
+curl -w "%{time_total}s\n" -o /dev/null -s {{url}} | Measure how long a page takes
+curl ifconfig.me | Show the public address
+nc -zv {{host}} {{port}} | Test whether a port is open
+openssl s_client -connect {{host}}:443 -servername {{host}} </dev/null | openssl x509 -noout -dates | Show until when a certificate is valid
+sudo tcpdump -ni any port {{port}} | Watch the traffic of a port
+sudo ufw status verbose | Show the rules of the firewall on Ubuntu
+sudo ufw allow {{port}}/tcp | Open a port on Ubuntu
+sudo firewall-cmd --list-all | Show the rules of the firewall on Red Hat and Fedora
+hostnamectl | Show the name of the computer and its system
+sudo lsof -i :{{port}} | Show which program uses a port
+mtr -rwc 10 {{host}} | Show where on the way to a host packets are lost
+resolvectl status | Show which name servers are used
+dig {{name}} {{kind=MX}} +short | Look up other records of a name
+wget -c {{url}} | Download a file, and go on where it was broken off
+ip -s link | Show the traffic and errors of network cards
+nmcli device status | Show the networks of NetworkManager
+sudo nft list ruleset | Show all rules of the firewall
+python3 -m http.server {{port=8000}} | Offer the files of this folder to others in the network
+
+[New server]
+timedatectl | Show the time and its zone
+sudo timedatectl set-timezone {{zone=Europe/Berlin}} | Set the time zone
+sudo hostnamectl set-hostname {{name}} | Give the computer a name
+sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades | Install security updates by themselves on Debian and Ubuntu
+sudo dnf install dnf-automatic && sudo systemctl enable --now dnf-automatic.timer | Look for updates by itself on Fedora and Red Hat
+sudo ufw allow OpenSSH && sudo ufw enable | Turn on the firewall of Ubuntu, with SSH open
+! echo "PasswordAuthentication no" | sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf | Allow only keys for SSH. Test your key first, then check with sshd -t, and restart SSH.
+sudo sshd -T | grep -Ei "^(port|permitrootlogin|passwordauthentication|pubkeyauthentication) " | Show the settings that the SSH server really uses
+sudo apt install fail2ban | Block addresses that guess passwords
+sudo fail2ban-client status sshd | Show which addresses are blocked
+sudo fail2ban-client set sshd unbanip {{address}} | Allow a blocked address again
+sudo fallocate -l {{size=2G}} /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile | Add swap space, until the next restart
+cat /var/run/reboot-required | Tell whether Debian and Ubuntu need a restart
+! sudo reboot | Restart the computer
+
+[Users]
+who | Show who is signed in
+last -n 20 | Show who signed in lately
+sudo adduser {{user}} | Add a user on Debian and Ubuntu
+sudo useradd -m -s /bin/bash {{user}} | Add a user on other systems
+sudo usermod -aG {{group=sudo}} {{user}} | Add a user to a group
+sudo passwd {{user}} | Set the password of a user
+! sudo userdel -r {{user}} | Delete a user with the home folder
+sudo -i | Open a shell as root
+sudo -l | Show what the user may do with sudo
+
+[Security]
+sudo lastb -n 20 | Show who failed to sign in
+sudo journalctl -t sshd -t sshd-session -g "Failed|Accepted" -n 50 --no-pager | Show who signed in over SSH, and who failed
+openssl rand -base64 24 | Make a password
+sudo find / -xdev -perm -4000 -type f 2>/dev/null | List programs that run as root for everyone
+sudo grep -r NOPASSWD /etc/sudoers /etc/sudoers.d | Show who can use sudo without a password
+awk -F: '$3 == 0 {print $1}' /etc/passwd | List users with all rights of root
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{name=localhost}}" -keyout {{key=server.key}} -out {{certificate=server.crt}} | Make a certificate for tests
+
+[Packages]
+sudo apt update && sudo apt upgrade | Update Debian and Ubuntu
+sudo apt install {{package}} | Install on Debian and Ubuntu
+! sudo apt autoremove --purge | Remove packages that nothing needs
+apt list --upgradable | Show available updates
+sudo dnf upgrade | Update Fedora and Red Hat
+sudo dnf install {{package}} | Install on Fedora and Red Hat
+sudo zypper update | Update openSUSE
+sudo pacman -Syu | Update Arch Linux
+sudo apk add {{package}} | Install on Alpine
+cat /etc/os-release | Show which Linux this is
+uname -a | Show the version of the kernel
+apt search {{word}} | Find a package on Debian and Ubuntu
+dpkg -S {{file}} | Tell which package a file is from on Debian and Ubuntu
+dpkg -L {{package}} | List the files of a package on Debian and Ubuntu
+rpm -qf {{file}} | Tell which package a file is from on Fedora and Red Hat
+
+[Archives]
+tar -czf {{archive=backup.tar.gz}} {{folder}} | Pack a folder
+tar -xzf {{archive}} -C {{folder=.}} | Unpack an archive into a folder
+tar -tzf {{archive}} | List what is in an archive
+zip -r {{archive=files.zip}} {{folder}} | Pack a folder as ZIP
+unzip {{archive}} | Unpack a ZIP file
+gunzip -k {{file}} | Unpack a .gz file and keep it
+tar -xf {{archive}} | Unpack any tar archive here
+tar -czf - {{folder}} | ssh {{user}}@{{host}} "cat > {{file=backup.tar.gz}}" | Pack a folder straight to another computer
+
+[SSH]
+ssh-keygen -t ed25519 -C "{{comment}}" | Make a new pair of keys
+ssh-copy-id {{user}}@{{host}} | Put the public key on a server
+ssh-keygen -lf {{file=/etc/ssh/ssh_host_ed25519_key.pub}} | Show the fingerprint of a key, to compare it on the first connection
+! ssh-keygen -R {{host}} | Forget the key of a server
+scp {{file}} {{user}}@{{host}}:{{folder}} | Copy a file to a server
+sudo sshd -t | Check the settings of the SSH server before a restart
+tmux new -A -s main | Open a session that goes on when the connection is lost
+
+[Git]
+git status -sb | Show what changed
+git log --oneline --graph --all -n 20 | Show the last commits as a graph
+git diff | Show changes that are not staged
+git switch -c {{branch}} | Make a branch and go to it
+git add -p | Choose changes to stage, one by one
+git commit -m "{{message}}" | Commit what is staged
+git pull --rebase | Get new commits and put your own on top
+git push -u origin HEAD | Push the current branch
+git stash push -u | Put changes aside
+git restore --staged {{file}} | Unstage a file
+! git restore {{file}} | Throw away the changes of a file
+! git reset --hard {{commit=HEAD}} | Throw away all changes since a commit
+
+[Docker]
+docker ps -a | List all containers
+docker images | List all images
+docker logs -f --tail 100 {{container}} | Follow the log of a container
+docker exec -it {{container}} sh | Open a shell in a container
+docker run --rm -it {{image=alpine}} sh | Try an image, and remove the container afterwards
+docker run -d --name {{name}} -p {{port=8080}}:80 {{image=nginx}} | Run a container in the background
+! docker stop {{container}} | Stop a container
+! docker rm -f {{container}} | Stop and delete a container
+docker inspect {{container}} | Show all details of a container
+docker stats --no-stream | Show the memory and processor use of all containers
+docker build -t {{name}} . | Build an image from the Dockerfile of this folder
+docker cp {{container}}:{{file}} . | Copy a file out of a container
+docker system df | Show how much space Docker takes
+! docker system prune | Delete stopped containers, and networks and images without use
+! docker volume prune | Delete volumes without use, with their data
+docker network ls | List all networks
+
+[Docker Compose]
+docker compose up -d | Start everything in the background
+! docker compose down | Stop and delete the containers. Volumes stay.
+! docker compose down -v | Stop everything, and delete the volumes with their data
+docker compose ps | Show the services and their state
+docker compose logs -f --tail 100 {{service}} | Follow the log of a service
+docker compose pull && docker compose up -d | Update all images
+docker compose up -d --build | Build again and start
+! docker compose restart {{service}} | Restart a service
+docker compose exec {{service}} sh | Open a shell in a service
+docker compose config | Check the file, and show it with all values filled in
+
+[Kubernetes]
+kubectl get pods -A | List the pods of all namespaces
+kubectl get all -n {{namespace=default}} | List most things in a namespace
+kubectl describe pod {{pod}} | Show details and events of a pod
+kubectl logs -f {{pod}} | Follow the log of a pod
+kubectl logs {{pod}} --previous | Show the log from before the last restart
+kubectl exec -it {{pod}} -- sh | Open a shell in a pod
+kubectl apply -f {{file}} | Make the cluster match a file
+kubectl diff -f {{file}} | Show what a file would change
+! kubectl delete -f {{file}} | Delete what is in a file
+kubectl rollout status deployment/{{name}} | Wait until an update is done
+! kubectl rollout restart deployment/{{name}} | Restart the pods one after the other
+! kubectl rollout undo deployment/{{name}} | Go back to the version before
+kubectl scale deployment/{{name}} --replicas={{number=3}} | Change the number of pods
+kubectl port-forward svc/{{service}} {{port=8080}}:80 | Reach a service from this computer
+kubectl get events --sort-by=.lastTimestamp | Show what happened lately
+kubectl top pods -A | Show the memory and processor use of the pods
+kubectl config get-contexts | List the clusters
+kubectl config use-context {{context}} | Choose the cluster
+kubectl explain {{kind=deployment.spec}} | Explain the fields of a resource
+kubectl get secret {{name}} -o jsonpath='{.data}' | Show a secret, encoded as Base64
+
+[Helm]
+helm repo add {{name}} {{url}} && helm repo update | Add a source of charts
+helm search repo {{name}} | Search for a chart
+helm upgrade --install {{release}} {{chart}} -f {{file=values.yaml}} | Install or update a chart
+helm list -A | List what is installed
+helm get values {{release}} | Show the values of a release
+helm template {{chart}} -f {{file=values.yaml}} | Show what a chart would create
+! helm rollback {{release}} | Go back to the version before
+! helm uninstall {{release}} | Remove a release
+
+[Terraform]
+terraform init | Get the providers. Needed first.
+terraform fmt -recursive | Format all files
+terraform validate | Check the files
+terraform plan | Show what would change
+terraform plan -out=tfplan | Show what would change, and keep it for apply
+! terraform apply | Make the changes, after a question
+! terraform apply tfplan | Make exactly the changes of a plan
+! terraform destroy | Delete everything that the files describe
+terraform state list | List what Terraform knows
+terraform output | Show the outputs
+terraform import {{address}} {{id}} | Take over something that exists already
+
+[Ansible]
+ansible all -i {{inventory=inventory.ini}} -m ping | Test the connection to all hosts
+ansible-playbook -i {{inventory=inventory.ini}} {{file=playbook.yml}} --check --diff | Show what a playbook would change
+! ansible-playbook -i {{inventory=inventory.ini}} {{file=playbook.yml}} | Run a playbook
+ansible-galaxy install -r requirements.yml | Get the roles that are needed
+ansible-vault edit {{file}} | Change an encrypted file
+
+[Web servers and databases]
+sudo nginx -t | Check the settings of nginx
+! sudo systemctl reload nginx | Take over new settings of nginx
+sudo certbot --nginx -d {{domain}} | Get a certificate from Let's Encrypt
+sudo certbot renew --dry-run | Test the renewal of certificates
+psql -h {{host=localhost}} -U {{user=postgres}} {{database=postgres}} | Open PostgreSQL
+pg_dump -h {{host=localhost}} -U {{user=postgres}} -Fc {{database}} > {{file=backup.dump}} | Back up a PostgreSQL database
+mysql -h {{host=localhost}} -u {{user=root}} -p {{database}} | Open MySQL or MariaDB
+mysqldump -u {{user=root}} -p --single-transaction {{database}} > {{file=backup.sql}} | Back up a MySQL database
+redis-cli -h {{host=localhost}} info memory | Show how much memory Redis uses

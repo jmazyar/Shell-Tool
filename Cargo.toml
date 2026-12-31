@@ -1,0 +1,99 @@
+[package]
+name = "shell-tool"
+# No version: there is only the newest release, and the app shows when it was built.
+edition = "2024"
+rust-version = "1.95"
+description = "A portable terminal and file manager for SSH, SFTP, SCP, FTP, Telnet, serial ports, and local shells."
+repository = "https://github.com/jmazyar/Shell-Tool"
+publish = false
+
+# Connections, files, settings, and recipes. No interface code.
+[lib]
+name = "shell_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "shell-tool"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned: new egui versions often change the API. These are its default features,
+# but without all graphics systems, which are chosen below, and without title bars
+# for Wayland, because the app draws its own.
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "wgpu_no_default_features", "x11"] }
+# What programs print, as a screen with colors and scrollback.
+alacritty_terminal = { version = "0.26", default-features = false }
+# Local shells. On Windows with ConPTY.
+portable-pty = "0.9"
+# SSH in Rust, so no program or library has to be installed.
+russh = { version = "0.67", default-features = false, features = ["cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "flate2", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption", "key-rsa", "ring"] }
+# With names of files that are not UTF-8, too.
+russh-sftp = { version = "4.0", features = ["raw-string"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
+suppaftp = { version = "13.1", default-features = false, features = ["deprecated", "rustls-ring"] }
+# Shows the certificate of an FTP server, instead of a fixed list of authorities.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serialport = { version = "4.10", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Checks files in the editor.
+yaml-rust2 = { version = "0.13", default-features = false }
+# The settings file with a master password.
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+# Times of files, in the time zone of the computer.
+jiff = "1"
+zeroize = "1"
+base64 = "0.23"
+# Compressed folders.
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+tempfile = "3"
+# Checks the download of an update.
+sha2 = { version = "0.11", default-features = false }
+
+# Not used directly: only what each system draws with. Windows always has
+# DirectX 12, which also works without a graphics card.
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["dx12", "parking_lot"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "30.0", default-features = false, features = ["gles", "parking_lot", "vulkan"] }
+# Starts on systems without Wayland, too.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-dlopen"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+eframe = { version = "=0.38.1", default-features = false, features = ["wgpu"] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+# The libraries are kept small, apart from those that draw, read what programs
+# print, or encrypt.
+[profile.release.package."*"]
+opt-level = "s"
+[profile.release.package.egui]
+opt-level = 3
+[profile.release.package.epaint]
+opt-level = 3
+[profile.release.package.alacritty_terminal]
+opt-level = 3
+[profile.release.package.vte]
+opt-level = 3
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 1
+[profile.dev.package.argon2]
+opt-level = 3

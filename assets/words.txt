@@ -1,0 +1,369 @@
+# What the editor suggests: `[kind place]`, and then `text | what it does`.
+# The place is `top`, `any`, the name of what the line is in, or that and `.*`
+# for the things in it, such as a single service in `services.*`.
+
+[compose top]
+services: | The containers
+volumes: | Volumes with a name, which stay when containers are deleted
+networks: | Networks of their own
+name: | The name of the project
+secrets: | Files with passwords
+configs: | Files with settings
+[compose services.*]
+image: | The image to run
+build: | The folder with a Dockerfile, instead of an image
+container_name: | A fixed name for the container
+restart: unless-stopped | Start again after errors and with the computer
+ports: | Ports that can be reached from outside, as "outside:inside"
+expose: | Ports for other services only
+volumes: | Folders and volumes, as outside:inside
+environment: | Variables for the container
+env_file: .env | Variables from a file
+depends_on: | Services that start first
+command: | Replaces the command of the image
+entrypoint: | Replaces the program of the image
+healthcheck: | How to tell whether it works
+networks: | The networks it is in
+user: | The user in the container, as "1000:1000"
+working_dir: | The folder that the command runs in
+labels: | Labels, such as for Traefik
+logging: | How logs are kept
+deploy: | Limits and copies
+extra_hosts: | More names of hosts
+cap_add: | Additional rights of the container
+cap_drop: | Rights that the container does not get
+devices: | Devices of the computer
+privileged: true | Almost all rights on the computer. Avoid it.
+read_only: true | The container can't change its files
+tmpfs: | Folders in memory
+shm_size: | Shared memory, such as for browsers
+stop_grace_period: | How long it may take to stop
+security_opt: | Such as no-new-privileges:true
+profiles: | Only start with this profile
+secrets: | Secrets that it can read
+init: true | A small first process, which cleans up others
+tty: true | A terminal for the container
+stdin_open: true | Keeps the input open
+network_mode: host | Use the network of the computer
+pull_policy: always | When to look for a newer image
+[compose healthcheck]
+test: ["CMD-SHELL", ""] | The command that must work
+interval: 30s | Time between two checks
+timeout: 5s | How long a check may take
+retries: 3 | Failures before it counts as broken
+start_period: 10s | Time to start, without checks that count
+[compose build]
+context: . | The folder with the files
+dockerfile: Dockerfile | The name of the Dockerfile
+args: | Values for ARG
+target: | The stage to build
+[compose depends_on.*]
+condition: service_healthy | Wait for the health check
+condition: service_started | Wait only for the start
+condition: service_completed_successfully | Wait until it has ended well
+[compose deploy]
+resources: | Limits for memory and processor
+replicas: | The number of containers
+[compose resources]
+limits: | The most it gets
+reservations: | What is kept for it
+[compose limits]
+cpus: | Processors, such as "0.5"
+memory: | Memory, such as 512M
+[compose volumes.*]
+driver: local | Where the volume is
+external: true | It exists already
+name: | Its name outside of the project
+[compose networks.*]
+driver: bridge | The kind of network
+external: true | It exists already
+internal: true | Without a way to the outside
+name: | Its name outside of the project
+
+[kubernetes top]
+apiVersion: v1 | For Service, ConfigMap, Secret, and PersistentVolumeClaim
+apiVersion: apps/v1 | For Deployment, StatefulSet, and DaemonSet
+apiVersion: batch/v1 | For Job and CronJob
+apiVersion: networking.k8s.io/v1 | For Ingress and NetworkPolicy
+apiVersion: autoscaling/v2 | For HorizontalPodAutoscaler
+kind: Deployment | Runs copies of a pod, and updates them one by one
+kind: StatefulSet | Like it, with fixed names and disks, for databases
+kind: DaemonSet | One pod on every node
+kind: Service | A fixed address for pods
+kind: Ingress | Domains and paths from outside
+kind: ConfigMap | Settings
+kind: Secret | Passwords and keys
+kind: PersistentVolumeClaim | A disk
+kind: CronJob | Runs at fixed times
+kind: Job | Runs once
+kind: Namespace | A part of the cluster
+kind: HorizontalPodAutoscaler | Changes the number of pods with the load
+metadata: | Name, namespace, and labels
+spec: | What it should be like
+data: | The values of a ConfigMap or Secret
+stringData: | The values of a Secret, not encoded
+[kubernetes metadata]
+name: | The name
+namespace: | The namespace
+labels: | Labels, to find it by
+annotations: | Notes for other programs
+[kubernetes spec]
+replicas: | The number of pods
+selector: | Which pods belong to it
+template: | What the pods are like
+strategy: | How pods are replaced
+containers: | The containers of the pod
+initContainers: | Containers that run before the others
+volumes: | Volumes for the containers
+serviceAccountName: | The account that the pod uses
+securityContext: | The user and rights
+imagePullSecrets: | For private registries
+nodeSelector: | Only nodes with these labels
+tolerations: | Nodes that are kept free otherwise
+affinity: | Near or far from other pods
+restartPolicy: OnFailure | When containers are started again
+terminationGracePeriodSeconds: | How long a pod may take to stop
+type: ClusterIP | Only in the cluster
+type: LoadBalancer | With an address from outside
+type: NodePort | On a port of every node
+ports: | The ports of a service
+ingressClassName: | Which Ingress controller
+rules: | Domains and paths
+tls: | Certificates
+schedule: "0 3 * * *" | When a CronJob runs
+jobTemplate: | What a CronJob runs
+accessModes: ["ReadWriteOnce"] | How a disk is used
+storageClassName: | The kind of disk
+resources: | The size of a disk
+[kubernetes containers]
+name: | The name of the container
+image: | The image to run
+imagePullPolicy: IfNotPresent | When to get the image
+command: | Replaces the program of the image
+args: | Replaces its arguments
+ports: | The ports of the container
+env: | Variables
+envFrom: | All values of a ConfigMap or Secret as variables
+volumeMounts: | Where volumes are
+resources: | What it needs, and the most it gets
+livenessProbe: | Restarts it when it hangs
+readinessProbe: | Sends traffic only when it is ready
+startupProbe: | For a slow start
+securityContext: | The user and rights
+workingDir: | The folder that it starts in
+lifecycle: | What to do after the start and before the end
+[kubernetes env]
+name: | The name of the variable
+value: | Its value
+valueFrom: | From a Secret or ConfigMap
+[kubernetes valueFrom]
+secretKeyRef: | From a Secret
+configMapKeyRef: | From a ConfigMap
+fieldRef: | From the pod itself
+[kubernetes resources]
+requests: | What is kept for it
+limits: | The most it gets
+[kubernetes requests]
+cpu: 100m | A tenth of a processor
+memory: 128Mi | Memory
+storage: 10Gi | The size of a disk
+[kubernetes limits]
+cpu: 500m | Half a processor
+memory: 256Mi | Memory. With more, the container is ended.
+[kubernetes ports]
+name: | A name for the port
+port: | The port of the service
+targetPort: | The port of the pods
+containerPort: | The port of the container
+nodePort: | The port on every node
+protocol: TCP | TCP or UDP
+[kubernetes volumeMounts]
+name: | The name of the volume
+mountPath: | The folder in the container
+subPath: | Only a part of the volume
+readOnly: true | Without writing
+[kubernetes volumes]
+name: | The name of the volume
+persistentVolumeClaim: | A disk
+configMap: | Files from a ConfigMap
+secret: | Files from a Secret
+emptyDir: {} | An empty folder for as long as the pod lives
+[kubernetes livenessProbe]
+httpGet: | Asks a web page
+tcpSocket: | Tests a port
+exec: | Runs a command
+initialDelaySeconds: | Time before the first check
+periodSeconds: | Time between two checks
+failureThreshold: | Failures before it counts
+[kubernetes readinessProbe]
+httpGet: | Asks a web page
+tcpSocket: | Tests a port
+exec: | Runs a command
+periodSeconds: | Time between two checks
+[kubernetes selector]
+matchLabels: | The labels that pods must have
+
+[terraform top]
+terraform {} | Versions, providers, and where the state is
+provider "" {} | Settings of a provider
+resource "" "" {} | Something to create
+data "" "" {} | Something to look up
+variable "" {} | A value from outside
+output "" {} | A value to show
+locals {} | Values for this folder
+module "" {} | Resources of another folder
+moved {} | Something that has a new name
+import {} | Something that exists already
+[terraform terraform]
+required_version = ">= 1.6" | Which Terraform works
+required_providers {} | The providers with their versions
+backend "s3" {} | Where the state is
+[terraform variable]
+description = "" | What it is for
+type = string | Text
+type = number | A number
+type = bool | Yes or no
+type = list(string) | Several texts
+default = | The value without one from outside
+sensitive = true | Is not shown
+nullable = false | Must have a value
+validation {} | Checks the value
+[terraform output]
+value = | What is shown
+description = "" | What it is
+sensitive = true | Is not shown by itself
+[terraform resource]
+count = | How many
+for_each = | One for each value
+depends_on = [] | What must exist first
+provider = | Another provider than usual
+lifecycle {} | How it is replaced
+tags = {} | Labels
+[terraform lifecycle]
+prevent_destroy = true | Refuses to delete it
+create_before_destroy = true | Makes the new one first
+ignore_changes = [] | Changes from outside that stay
+
+[dockerfile any]
+FROM | The image to start from
+RUN | Runs a command while building
+COPY | Copies files into the image
+COPY --from= | Copies from another stage
+WORKDIR | The folder for what follows
+ENV | Sets a variable
+ARG | A value for building
+EXPOSE | Tells which port is used
+USER | The user for what follows
+CMD ["", ""] | What the container runs
+ENTRYPOINT [""] | The program that always runs
+HEALTHCHECK | How to tell whether it works
+VOLUME | A folder that is kept
+LABEL | Information about the image
+SHELL ["", ""] | Another shell for RUN
+STOPSIGNAL | How the program is asked to end
+ADD | Like COPY, and also for addresses and archives
+
+[ansible any]
+name: | What it does, for the output
+hosts: | Which computers
+become: true | Work as root
+vars: | Values
+tasks: | What to do
+roles: | Roles to use
+handlers: | What to do only after changes
+notify: | The handler to run after a change
+when: | Only if this is true
+loop: | Once for each value
+register: | Keeps the result
+tags: | To run only a part
+ansible.builtin.package: | Installs packages on any Linux
+ansible.builtin.apt: | Installs packages on Debian and Ubuntu
+ansible.builtin.copy: | Copies a file
+ansible.builtin.template: | Fills in a template
+ansible.builtin.file: | Makes folders and links, and sets permissions
+ansible.builtin.service: | Starts and stops services
+ansible.builtin.user: | Makes users
+ansible.builtin.command: | Runs a command
+ansible.builtin.shell: | Runs a line in a shell
+ansible.builtin.lineinfile: | Changes a line of a file
+ansible.builtin.git: | Gets a repository
+
+[nginx any]
+server {} | A site
+location / {} | A path of a site
+listen 80; | The port
+listen 443 ssl; | The port with encryption
+server_name | The domain
+root | The folder with the files
+index index.html; | The file for a folder
+proxy_pass http://127.0.0.1:3000; | Passes requests on
+proxy_set_header Host $host; | Tells the app the domain
+ssl_certificate | The certificate
+ssl_certificate_key | Its key
+return 301 https://$host$request_uri; | Goes to the encrypted site
+try_files $uri $uri/ =404; | Which files to look for
+client_max_body_size 50m; | The largest upload
+access_log off; | Without a log
+gzip on; | Compresses pages
+upstream | Several servers for one app
+
+[systemd any]
+[Unit] | Description and order
+[Service] | What runs, and how
+[Timer] | When it runs
+[Install] | When it is enabled
+Description= | What it is
+After=network-online.target | Starts after this
+Wants=network-online.target | Starts this, too
+Requires= | Does not run without this
+Type=simple | The program stays in the foreground
+Type=oneshot | The program does something and ends
+ExecStart= | The program, with its full path
+ExecStartPre= | Runs before it
+ExecReload= | Takes over new settings
+User= | The user it runs as
+Group= | The group it runs as
+WorkingDirectory= | The folder it runs in
+Environment= | A variable
+EnvironmentFile= | Variables from a file
+Restart=on-failure | Start again after errors
+RestartSec=5 | Seconds before that
+NoNewPrivileges=true | It can't get more rights
+ProtectSystem=strict | It can't change the system
+ProtectHome=true | It can't see the home folders
+PrivateTmp=true | Its own folder for temporary files
+OnCalendar= | Times, such as *-*-* 03:00:00
+Persistent=true | Runs later if the computer was off
+WantedBy=multi-user.target | Starts with the system
+
+[github top]
+name: | The name of the workflow
+on: | When it runs
+permissions: | What it may do in the repository
+env: | Variables
+jobs: | What to do
+concurrency: | What may not run at the same time
+[github jobs.*]
+runs-on: ubuntu-latest | The computer
+steps: | What to do, one after the other
+needs: | Jobs that must be done first
+if: | Only if this is true
+strategy: | Several versions at once
+timeout-minutes: | When to give up
+[github steps]
+uses: actions/checkout@v5 | Gets the repository
+run: | Runs a command
+name: | What it does
+with: | Values for an action
+env: | Variables
+
+[shell any]
+#!/usr/bin/env bash | The first line of a script
+set -euo pipefail | Stops at the first error
+if [[ ]]; then | A condition
+for item in ; do | A loop
+while read -r line; do | A loop over lines
+case "$1" in | Several choices
+function | A function
+local | A variable of a function
+trap 'rm -rf "$folder"' EXIT | Cleans up at the end

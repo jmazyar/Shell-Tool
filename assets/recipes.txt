@@ -1,0 +1,337 @@
+=== dockerfile | Dockerfile | Node.js app | Installs packages in one step and runs without root in another
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build --if-present && npm prune --omit=dev
+
+FROM node:24-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build --chown=node:node /app ./
+USER node
+EXPOSE {{port=3000}}
+CMD ["node", "{{start file=server.js}}"]
+=== dockerfile | Dockerfile | Python app | Installs requirements.txt and runs without root
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN useradd --system --no-create-home app
+USER app
+EXPOSE {{port=8000}}
+CMD ["python", "{{start file=main.py}}"]
+=== dockerfile | Dockerfile | Go app | One program in an image without a system
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /app {{package=.}}
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /app /app
+EXPOSE {{port=8080}}
+ENTRYPOINT ["/app"]
+=== dockerfile | Dockerfile | Static website | Files of a folder, served by nginx
+FROM nginx:alpine
+COPY {{folder=public}}/ /usr/share/nginx/html/
+EXPOSE 80
+=== dockerfile | - | Health check | Tells Docker whether the app works
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:{{port=8080}}/ || exit 1
+=== ansible | playbook.yml | Playbook | Installs a package, copies its settings, and starts the service
+---
+- name: Set up {{service=nginx}}
+  hosts: {{hosts=all}}
+  become: true
+  tasks:
+    - name: Install the package
+      ansible.builtin.package:
+        name: {{service=nginx}}
+        state: present
+
+    - name: Copy the settings
+      ansible.builtin.copy:
+        src: files/{{service=nginx}}.conf
+        dest: /etc/{{service=nginx}}/{{service=nginx}}.conf
+        mode: "0644"
+      notify: Restart the service
+
+    - name: Start the service
+      ansible.builtin.service:
+        name: {{service=nginx}}
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart the service
+      ansible.builtin.service:
+        name: {{service=nginx}}
+        state: restarted
+=== ansible | - | Task: package | Installs a package on any Linux
+- name: Install {{package}}
+  ansible.builtin.package:
+    name: {{package}}
+    state: present
+=== ansible | - | Task: template | Fills in a template and writes it
+- name: Write {{file}}
+  ansible.builtin.template:
+    src: {{file}}.j2
+    dest: {{folder=/etc}}/{{file}}
+    owner: root
+    group: root
+    mode: "0644"
+=== nginx | app.conf | Reverse proxy | Passes a domain on to an app, with WebSockets
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{domain=app.example.com}};
+
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://{{app=127.0.0.1:3000}};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+=== nginx | site.conf | Static website | Serves the files of a folder
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{domain=www.example.com}};
+    root {{folder=/var/www/html}};
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+=== nginx | - | Location | Another path of the same domain
+location {{path=/api/}} {
+    proxy_pass http://{{app=127.0.0.1:3000}};
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+=== systemd | app.service | Service | Keeps a program running, and starts it with the system
+[Unit]
+Description={{description=My app}}
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{user=app}}
+WorkingDirectory={{folder=/opt/app}}
+ExecStart={{command=/opt/app/app}}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+=== systemd | app.timer | Timer | Starts the service of the same name at fixed times
+[Unit]
+Description={{description=Runs my job every night}}
+
+[Timer]
+OnCalendar={{time=*-*-* 03:00:00}}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+=== shell | script.sh | Shell script | Stops at the first error, and checks its arguments
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "Usage: $0 <{{argument=file}}>" >&2
+  exit 2
+fi
+
+{{argument=file}}=$1
+echo "Working on ${{{argument=file}}}"
+=== shell | backup.sh | Backup script | Packs a folder, and keeps the newest archives
+#!/usr/bin/env bash
+set -euo pipefail
+
+source="{{folder=/var/www}}"
+target="{{backup folder=/var/backups/www}}"
+keep={{number to keep=14}}
+
+mkdir -p "$target"
+tar -czf "$target/$(date +%Y-%m-%d_%H%M%S).tar.gz" -C "$source" .
+# The newest first. The rest is deleted.
+find "$target" -name '*.tar.gz' -printf '%T@ %p\n' | sort -rn | tail -n +$((keep + 1)) | cut -d' ' -f2- | xargs -r -d '\n' rm --
+=== shell | - | Loop over files | Works with spaces in names
+for file in {{pattern=*.log}}; do
+  [[ -e "$file" ]] || continue
+  echo "$file"
+done
+=== cloud-init | user-data.yaml | New server | Makes a user, installs packages, and allows only keys for SSH
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - curl
+  - git
+users:
+  - name: {{user=deploy}}
+    groups: sudo
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - "{{public key=ssh-ed25519 AAAA...}}"
+ssh_pwauth: false
+=== github | .github/workflows/build.yml | Docker image | Builds an image and puts it in the registry of GitHub
+name: Build
+on:
+  push:
+    branches: [{{branch=main}}]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ghcr.io/{{owner}}/{{image}}:latest
+=== compose | - | Service | A service with a port and a volume
+{{name=app}}:
+  image: {{image=nginx:alpine}}
+  restart: unless-stopped
+  ports:
+    - "{{port=8080}}:80"
+  volumes:
+    - ./{{folder=data}}:/data
+=== compose | - | Health check | Tells Docker whether the service works
+healthcheck:
+  test: ["CMD-SHELL", "{{command=wget -qO- http://127.0.0.1/ || exit 1}}"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 10s
+=== compose | - | Wait for another service | Starts when the other one is healthy
+depends_on:
+  {{service=db}}:
+    condition: service_healthy
+=== compose | - | Limits | The most memory and processor time
+deploy:
+  resources:
+    limits:
+      cpus: "{{processors=1.0}}"
+      memory: {{memory=512M}}
+=== compose | - | Limit the logs | So that they do not fill the disk
+logging:
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+=== kubernetes | - | Container | A container for a pod
+- name: {{name=app}}
+  image: {{image=nginx:alpine}}
+  ports:
+    - containerPort: {{port=80}}
+=== kubernetes | - | Resources | What a container needs, and the most it gets
+resources:
+  requests:
+    cpu: {{processor=100m}}
+    memory: {{memory=128Mi}}
+  limits:
+    memory: {{most memory=256Mi}}
+=== kubernetes | - | Probes | When a container is ready, and when it is restarted
+readinessProbe:
+  httpGet:
+    path: {{path=/}}
+    port: {{port=80}}
+  periodSeconds: 10
+livenessProbe:
+  httpGet:
+    path: {{path=/}}
+    port: {{port=80}}
+  initialDelaySeconds: 15
+  periodSeconds: 20
+=== kubernetes | - | Security | A container without root
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+=== kubernetes | - | Variable from a secret | For the `env` of a container
+- name: {{variable=PASSWORD}}
+  valueFrom:
+    secretKeyRef:
+      name: {{secret=app}}
+      key: {{key=password}}
+=== kubernetes | service.yaml | Service | Gives pods a fixed name in the cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{name=app}}
+spec:
+  selector:
+    app.kubernetes.io/name: {{name=app}}
+  ports:
+    - port: 80
+      targetPort: {{port=8080}}
+=== kubernetes | network-policy.yaml | Network policy | Only pods of the same namespace can connect
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{name=same-namespace}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+=== terraform | - | Variable | A value that is given from outside
+variable "{{name}}" {
+  description = "{{description}}"
+  type        = string
+}
+=== terraform | - | Output | A value that is shown at the end
+output "{{name}}" {
+  value = {{value}}
+}
+=== terraform | - | Module | Uses resources of another folder or registry
+module "{{name}}" {
+  source = "{{source=./modules/name}}"
+}
+=== terraform | - | State in S3 | Keeps the state for a whole team
+terraform {
+  backend "s3" {
+    bucket       = "{{bucket}}"
+    key          = "{{key=terraform.tfstate}}"
+    region       = "{{region=eu-central-1}}"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+=== terraform | - | Random password | Without writing it in the files
+resource "random_password" "{{name}}" {
+  length  = 24
+  special = false
+}
